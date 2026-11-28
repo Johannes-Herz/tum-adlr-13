@@ -224,9 +224,7 @@ class TrainManager:
     def _get_callbacks(self, run_id: str | None = None) -> list:
         callbacks: list = []
         if self.config.ckpt_every > 0:
-            base_dir: Path = self.config.ckpt_path or (
-                get_settings().data_root / "models"
-            )
+            base_dir: Path = self.config.ckpt_path or (get_settings().models_root)
             checkpointer_save_dir: Path = (
                 base_dir / self.config.data.name / (run_id or self.config.name)
             )
