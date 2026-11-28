@@ -107,7 +107,7 @@ class SweepConfig(FileConfig):
 class TrainConfig(FileConfig):
     """Configuration for the training process."""
 
-    name: str = Field(required=True)
+    name: str | None = Field(default=None)
     seed: int = Field(default=42, ge=0)
     epochs: int = Field(default=10, gt=0)
     device: torch.device = Field(
@@ -156,3 +156,12 @@ class TrainConfig(FileConfig):
             timestamp: str = datetime.now().strftime("%Y%m%d_%H%M")
             self.name: str = f"{self.model.type}_{self.data.name}_res{self.data.resolution}_{mode}_{timestamp}"
         return self
+
+    @classmethod
+    def from_wandb(cls, entity: str, project: str, wandb_id: str) -> Self:
+        """Load configuration from a WandB run."""
+        import wandb
+
+        run: wandb.Run = wandb.Api().run(f"{entity}/{project}/{wandb_id}")
+        config_dict: dict[str, Any] = dict(run.config)
+        return cls.model_validate(config_dict)
