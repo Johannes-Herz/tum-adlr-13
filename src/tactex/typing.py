@@ -26,3 +26,5 @@ type Traversal2D = np.ndarray[
     tuple[int, int, int, int], np.dtype[np.int32]
 ]  # Have (B, N, M, 2) or (N, M, 2) ???
 """Rasterized ray traversals of shape `(B, N, M, 2)`, where `B` is the batch size, `N` is the number of rays per grid, `M` is the number of ordered step indices along each ray, and the last axis holds `(ix, iy)` grid cell coordinates."""
+type RayAngles2D = np.ndarray[tuple[int, int, int], np.dtype[np.float32 | np.float64]]
+"""Start and end angles in rad of a ray of shape (B, N, 2), B: batch size, N: number rays, 2: two angles per ray"""
