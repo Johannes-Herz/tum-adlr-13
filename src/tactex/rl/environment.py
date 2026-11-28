@@ -4,6 +4,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from tactex.sensing.raycasting import cast, rays_from_angles, traverse
 from tactex.typing import OccupancyGrid2D
 
 
@@ -16,6 +17,9 @@ class GridEnv(gym.Env):
         reward_scale: float = 100,
     ):
         super().__init__()
+
+        if not callable(reconstruction):
+            raise TypeError("`reconstrucion` must be callable")
 
         self.grids = grids
         self.grid_size = grids.shape[1]
@@ -46,11 +50,29 @@ class GridEnv(gym.Env):
         )
 
     def _cast_ray(self, action: np.ndarray) -> None:
-        ### cast ray, maybe adapt ray caster so it is simpler to call it
-        return
+        # Add the batch and ray axes for one ray on the current grid.
+        rays = rays_from_angles(action[None, None], self.grid_size)
+        traversals = traverse(rays, self.grid_size)
+        occupied, free, unknown = cast(self.gt_grid[None], traversals, np.array([[1]]))[
+            0
+        ]
 
-    def _reconstruct():
-        return
+        # Keep the first contacts and free cells observed across all rays.
+        self.contacts |= occupied
+        self.free_space |= free
+
+    def _reconstruct(self):
+        # Unet has 3 channels, occupied, free, unknown
+        known = np.logical_or(self.contacts, self.free_space)
+        unknown = np.logical_not(known)
+
+        grid_info = np.stack((self.contacts, self.free_space, unknown)).astype(
+            np.float32
+        )
+
+        ####### some placeholder for reconstruction = None
+
+        return self.reconstruction(grid_info)
 
     def _compute_error(self) -> float:
         # MSE
@@ -65,15 +87,15 @@ class GridEnv(gym.Env):
             "reconstruction_erro": self.error,
         }
 
-    def reset(self, seed=None):
+    def reset(self, seed=None, options=None):  # Gymnasium expects options for reset
         super().reset(seed=seed)
 
         index = self.np_random.integers(len(self))
         # ground truth
-        self.gt_grid = self.grids[index].astype(np.float32)
+        self.gt_grid = self.grids[index].astype(bool)
 
-        self.free_space = np.zeros_like(self.gt_grid)
-        self.contacts = np.zeros_like(self.gt_grid)
+        self.free_space = np.zeros_like(self.gt_grid, dtype=bool)
+        self.contacts = np.zeros_like(self.gt_grid, dtype=bool)
 
         self.num_rays = 0
 
@@ -102,6 +124,8 @@ class GridEnv(gym.Env):
         # Error reconstruction error improvement
         reward = self.reward_scale * (old_error - self.error)
 
-        terminate = self.num_rays >= self.max_rays
+        terminated = self.num_rays >= self.max_rays
 
-        return self._get_obs(), float(reward), terminate, self._get_info()
+        truncated = False
+
+        return self._get_obs(), float(reward), terminated, truncated, self._get_info()
