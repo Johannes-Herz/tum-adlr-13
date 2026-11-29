@@ -79,12 +79,20 @@ class GridEnv(gym.Env):
         mse = np.mean((self.prediction - self.gt_grid) ** 2)
         return float(mse)
 
+    def _compute_iou(self, prediction_threshold: float = 0.6) -> float:
+        predicted = self.prediction >= prediction_threshold
+        intersection = np.count_nonzero(predicted & self.gt_grid)
+        union = np.count_nonzero(predicted | self.gt_grid)
+
+        return float(intersection / union) if union else 1.0
+
     def _get_info(self) -> dict:
         # general useful information to return in reset() and step()
         # maybe add things like iou, observed cells (both free and contact)
         return {
             "num_rays": self.num_rays,
-            "reconstruction_erro": self.error,
+            "reconstruction_error": self.error,
+            "iou": self.iou,
         }
 
     def reset(self, seed=None, options=None):  # Gymnasium expects options for reset
@@ -101,6 +109,7 @@ class GridEnv(gym.Env):
 
         self.prediction = self._reconstruct()
         self.error = self._compute_error()
+        self.iou = self._compute_iou()
 
         return self._get_obs(), self._get_info()
 
@@ -120,6 +129,7 @@ class GridEnv(gym.Env):
 
         self.prediction = self._reconstruct()
         self.error = self._compute_error()
+        self.iou = self._compute_iou()
 
         # Error reconstruction error improvement
         reward = self.reward_scale * (old_error - self.error)
