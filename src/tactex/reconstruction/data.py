@@ -34,8 +34,8 @@ class OccupancyGridDataset(Dataset):
         self.split: Literal["train", "val", "test"] = split
         self.in_memory: bool = in_memory
         self.mmap_mode: Literal["r"] | None = None if in_memory else "r"
-        self.grids: np.ndarray | np.memmap = None
-        self.limit: int = limit
+        self.grids: np.ndarray | np.memmap | None = None
+        self.limit: int | None = limit
 
         self.filenmae = f"{filename}.npy" if filename else f"{self.split}.npy"
         self.indices = (
@@ -47,7 +47,7 @@ class OccupancyGridDataset(Dataset):
             self.grids = np.load(self.root / self.filenmae, mmap_mode=self.mmap_mode)
         return self.grids
 
-    def __getitem__(self, index: int):
+    def __getitem__(self, index: int) -> np.ndarray:
         if self.grids is None:
             self._lazy_load()
 
@@ -74,11 +74,11 @@ class TactileCollate:
     def __init__(self, resolution: int, max_rays: int, seed: int | None = None):
         self.resolution: int = resolution
         self.max_rays: int = max_rays
-        self.seed: int = seed
+        self.seed: int | None = seed
         self.rng: np.random.Generator = np.random.default_rng(seed=seed)
 
     @timed()
-    def __call__(self, batch):
+    def __call__(self, batch) -> tuple[torch.Tensor, torch.Tensor]:
         if isinstance(batch[0], (tuple, list)):
             batch = [b[0] for b in batch]
         batch: OccupancyGrid2D = np.stack(batch, axis=0)
@@ -104,11 +104,11 @@ class OptimizedTactileCollate:
     def __init__(self, resolution: int, max_rays: int, seed: int | None = None):
         self.resolution: int = resolution
         self.max_rays: int = max_rays
-        self.seed: int = seed
+        self.seed: int | None = seed
         self.rng: np.random.Generator = np.random.default_rng(seed=seed)
 
     @timed()
-    def __call__(self, batch):
+    def __call__(self, batch) -> tuple[torch.Tensor, torch.Tensor]:
         if isinstance(batch[0], (tuple, list)):
             batch = [b[0] for b in batch]
         batch: OccupancyGrid2D = np.stack(batch, axis=0)
