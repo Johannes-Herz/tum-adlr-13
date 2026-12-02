@@ -24,7 +24,7 @@ def sample(resolution: int, b: int, n: int, rng: np.random.Generator) -> Ray2D:
         holds `[start, end]` and the last axis holds `(x, y)` coordinates.
     """
     angles: np.ndarray = rng.uniform(low=0, high=1, size=(b, n, 2)) * 2 * np.pi
-    radius: int = float(resolution / 2 * np.sqrt(2))
+    radius: float = float(resolution / 2 * np.sqrt(2))
     center: np.ndarray = np.array([resolution / 2, resolution / 2])
     start: np.ndarray = (
         np.stack(
