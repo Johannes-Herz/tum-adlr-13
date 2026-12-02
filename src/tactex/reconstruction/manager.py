@@ -1,3 +1,4 @@
+import gc
 import random
 from abc import ABC, abstractmethod
 from contextlib import nullcontext
@@ -353,7 +354,9 @@ class TrainManager:
                 allow_val_change=False,
             )
             callbacks = [wandb_run]
+            modules = None
             try:
+                modules = self._build_modules(config=train_config)
                 (
                     model,
                     train_dataloader,
@@ -363,24 +366,32 @@ class TrainManager:
                     lr_scheduler,
                     train_tracker,
                     val_tracker,
-                ) = self._build_modules(config=train_config)
+                ) = modules
+                train(
+                    model=model,
+                    train_dataloader=train_dataloader,
+                    val_dataloader=val_dataloader,
+                    loss_fn=loss_fn,
+                    optimizer=optimizer,
+                    train_tracker=train_tracker,
+                    val_tracker=val_tracker,
+                    epochs=train_config.epochs,
+                    device=train_config.device,
+                    lr_scheduler=lr_scheduler,
+                    callbacks=callbacks,
+                )
             except ValueError:
                 print(f"Skipping run due to invalid configuration: {train_config}")
                 return
-
-            train(
-                model=model,
-                train_dataloader=train_dataloader,
-                val_dataloader=val_dataloader,
-                loss_fn=loss_fn,
-                optimizer=optimizer,
-                train_tracker=train_tracker,
-                val_tracker=val_tracker,
-                epochs=train_config.epochs,
-                device=train_config.device,
-                lr_scheduler=lr_scheduler,
-                callbacks=callbacks,
-            )
+            finally:
+                # Clean up to free memory after each sweep run
+                modules = model = optimizer = lr_scheduler = None
+                train_dataloader = val_dataloader = train_tracker = val_tracker = (
+                    loss_fn
+                ) = None
+                gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
 
     def sweep(self):
         if self.config.sweep is None:
