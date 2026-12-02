@@ -31,11 +31,21 @@ class ModelConfig(FileConfig):
     checkpoint_path: Path | None = Field(default=None)
     in_channels: int = Field(default=3, gt=0)
     out_channels: int = Field(default=1, gt=0)
-    widths: list[int] | None = Field(default=[64, 128], min_length=1)
-    depth: int | None = Field(default=3, gt=0)
-    base_width: int | None = Field(default=32, gt=0)
-    max_width: int | None = Field(default=None)
+    widths: list[int] | None = Field(default=None, min_length=1)
+    depth: int | None = Field(default=None, gt=0)
+    base_width: int | None = Field(default=None, gt=0)
+    max_width: int | None = Field(default=None, gt=0)
     kernel_size: int = Field(default=3, gt=0)
+
+    @model_validator(mode="after")
+    def _validate_architecture(self) -> Self:
+        has_widths: bool = self.widths is not None
+        has_depth: bool = self.depth is not None and self.base_width is not None
+        if has_widths == has_depth:
+            raise ValueError(
+                "Specify either 'widths' or both 'depth' and 'base_width' (not both)."
+            )
+        return self
 
 
 class OptimizerConfig(FileConfig):
