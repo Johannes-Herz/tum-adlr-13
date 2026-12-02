@@ -27,7 +27,6 @@ class ModelConfig(FileConfig):
     """Configuration for the model architecture."""
 
     type: Literal["unet"] = Field(default="unet")
-    load_checkpoint: bool = Field(default=False)
     checkpoint_path: Path | None = Field(default=None)
     in_channels: int = Field(default=3, gt=0)
     out_channels: int = Field(default=1, gt=0)
@@ -39,6 +38,8 @@ class ModelConfig(FileConfig):
 
     @model_validator(mode="after")
     def _validate_architecture(self) -> Self:
+        if self.checkpoint_path is not None:
+            return self
         has_widths: bool = self.widths is not None
         has_depth: bool = self.depth is not None and self.base_width is not None
         if has_widths == has_depth:
@@ -147,6 +148,9 @@ class TrainConfig(FileConfig):
 
     @model_validator(mode="after")
     def _validate_model_resolution(self) -> Self:
+        if self.model.checkpoint_path is not None:
+            return self
+
         depth: int = (
             len(self.model.widths)
             if self.model.widths is not None
