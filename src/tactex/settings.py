@@ -6,6 +6,7 @@ from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
+VAL_SEED, TEST_SEED = 1234, 5678
 
 
 class Settings(BaseSettings):

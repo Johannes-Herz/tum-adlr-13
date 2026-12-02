@@ -22,7 +22,7 @@ from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.metrics import build_metrics, build_trackers
 from tactex.reconstruction.training import train
 from tactex.reconstruction.unet import UNet
-from tactex.settings import get_settings
+from tactex.settings import TEST_SEED, VAL_SEED, get_settings
 
 
 class ModuleManager[TConfig: FileConfig](ABC):
@@ -135,6 +135,9 @@ class DataManager(ModuleManager[DataConfig]):
         cfg: DataConfig,
         split: Literal["train", "val", "test"] = "train",
     ) -> torch.utils.data.DataLoader:
+        seed: int = (
+            VAL_SEED if split == "val" else TEST_SEED if split == "test" else None
+        )
         return build_dataloader(
             dataset=dataset,
             batch_size=cfg.batch_size,
@@ -142,7 +145,7 @@ class DataManager(ModuleManager[DataConfig]):
             resolution=cfg.resolution,
             max_rays=cfg.max_rays,
             name=f"{split}.dataloader",
-            seed=None,  # TODO: Add a fixed seed for val, test splits to ensure reproducibility over different model trainings
+            seed=seed,
             num_workers=cfg.num_workers,
             optimized=True,
         )
