@@ -395,6 +395,8 @@ class TrainManager:
             sweep_id=sweep_id,
             function=self._sweep,
             count=self.config.sweep.num_runs,
+            project=self.config.wandb.project,
+            entity=self.config.wandb.entity,
         )
 
 
