@@ -340,13 +340,26 @@ class TrainManager:
                 callbacks=callbacks,
             )
 
+    @staticmethod
+    def _skip_run(wandb_run: WandBRun, reason: str) -> None:
+        print(f"Skipping run: {reason}")
+        wandb_run.run.summary["skipped"] = True
+        wandb_run.run.summary["skip_reason"] = reason
+        wandb_run.run.tags = (*wandb_run.run.tags, "skipped")
+
+    @staticmethod
+    def _cleanup() -> None:
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
     def _sweep(self):
         with WandBRun() as wandb_run:
             run_config: dict = dict(wandb_run.run.config)
             try:
                 train_config: TrainConfig = self._resolve_train_config(run_config)
             except ValueError as e:
-                print(f"Skipping run due to invalid configuration ({e}): {run_config}")
+                self._skip_run(wandb_run, f"Invalid sweep config: {e}")
                 return
 
             wandb_run.run.config.update(
@@ -357,6 +370,10 @@ class TrainManager:
             modules = None
             try:
                 modules = self._build_modules(config=train_config)
+            except ValueError as e:
+                self._skip_run(wandb_run, f"Invalid model/build config: {e}")
+
+            try:
                 (
                     model,
                     train_dataloader,
@@ -380,18 +397,8 @@ class TrainManager:
                     lr_scheduler=lr_scheduler,
                     callbacks=callbacks,
                 )
-            except ValueError:
-                print(f"Skipping run due to invalid configuration: {train_config}")
-                return
             finally:
-                # Clean up to free memory after each sweep run
-                modules = model = optimizer = lr_scheduler = None
-                train_dataloader = val_dataloader = train_tracker = val_tracker = (
-                    loss_fn
-                ) = None
-                gc.collect()
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
+                self._cleanup()
 
     def sweep(self):
         if self.config.sweep is None:
