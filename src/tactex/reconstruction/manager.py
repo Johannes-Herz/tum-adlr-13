@@ -1,8 +1,10 @@
+import random
 from abc import ABC, abstractmethod
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Literal
 
+import numpy as np
 import torch
 from torchmetrics import MetricCollection, MetricTracker
 
@@ -261,6 +263,11 @@ class TrainManager:
 
     def _build_modules(self, config: TrainConfig | None = None) -> tuple:
         cfg: TrainConfig = config or self.config
+
+        torch.manual_seed(cfg.seed)
+        random.seed(cfg.seed)
+        np.random.seed(cfg.seed)
+
         model: torch.nn.Module = self.model_manager.build(config=cfg.model)
         train_dataloader, val_dataloader = self.data_manager.build(
             config=cfg.data, splits=("train", "val")
