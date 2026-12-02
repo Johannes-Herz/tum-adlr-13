@@ -113,7 +113,7 @@ class TrainConfig(FileConfig):
     device: torch.device = Field(
         default=torch.device("cuda" if torch.cuda.is_available() else "cpu")
     )
-    ckpt_every: int = Field(default=1, gt=0)
+    ckpt_every: int = Field(default=1, ge=0)
     ckpt_path: Path | None = Field(default=None)
     data: DataConfig = Field(default_factory=DataConfig)
     model: ModelConfig = Field(default_factory=ModelConfig)
