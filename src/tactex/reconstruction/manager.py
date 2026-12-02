@@ -52,12 +52,14 @@ class ModuleManager[TConfig: FileConfig](ABC):
 
 
 class ModelManager(ModuleManager[ModelConfig]):
-    def build(self, config: dict | None = None) -> torch.nn.Module:
+    def build(self, config: ModelConfig | None = None) -> torch.nn.Module:
         cfg: ModelConfig = self._resolve_config(config)
         checkpoint: dict | None = None
-        if cfg.load_checkpoint and cfg.checkpoint_path is not None:
-            checkpoint: dict = torch.load(f=cfg.checkpoint_path, map_location="cpu")
-            cfg = self._resolve_config(checkpoint["model_config"])
+        if cfg.checkpoint_path is not None:
+            checkpoint: dict = torch.load(
+                f=cfg.checkpoint_path, map_location="cpu", weights_only=False
+            )
+            cfg = ModelConfig.model_validate(checkpoint["model_config"])
         if cfg.type == "unet":
             if cfg.widths is not None:
                 model: UNet = UNet(
@@ -87,7 +89,7 @@ class ModelManager(ModuleManager[ModelConfig]):
 
 class OptimizerManager(ModuleManager[OptimizerConfig]):
     def build(
-        self, model: torch.nn.Module, config: dict | None = None
+        self, model: torch.nn.Module, config: OptimizerConfig | None = None
     ) -> torch.optim.Optimizer:
         cfg: OptimizerConfig = self._resolve_config(config)
         if cfg.type == "sgd":
@@ -109,7 +111,7 @@ class OptimizerManager(ModuleManager[OptimizerConfig]):
 
 class LRSchedulerManager(ModuleManager[LRSchedulerConfig]):
     def build(
-        self, optimizer: torch.optim.Optimizer, config: dict | None = None
+        self, optimizer: torch.optim.Optimizer, config: LRSchedulerConfig | None = None
     ) -> torch.optim.lr_scheduler._LRScheduler | None:
         cfg: LRSchedulerConfig = self._resolve_config(config)
         if cfg.type == "step":
@@ -183,12 +185,12 @@ class DataManager(ModuleManager[DataConfig]):
 
     def build(
         self,
-        config: dict | None = None,
-        splits: tuple[Literal["train", "val", "test"]] | None = (
+        splits: tuple[Literal["train", "val", "test"], ...] | None = (
             "train",
             "val",
             "test",
         ),
+        config: DataConfig | None = None,
     ) -> tuple:
         cfg: DataConfig = self._resolve_config(config)
         return tuple(
@@ -198,7 +200,7 @@ class DataManager(ModuleManager[DataConfig]):
 
 
 class LossManager(ModuleManager[LossConfig]):
-    def build(self, config: dict | None = None) -> torch.nn.Module:
+    def build(self, config: LossConfig | None = None) -> torch.nn.Module:
         cfg: LossConfig = self._resolve_config(config)
         if cfg.type == "bce":
             return torch.nn.BCEWithLogitsLoss()
@@ -372,6 +374,7 @@ class TrainManager:
                 modules = self._build_modules(config=train_config)
             except ValueError as e:
                 self._skip_run(wandb_run, f"Invalid model/build config: {e}")
+                return
 
             try:
                 (
