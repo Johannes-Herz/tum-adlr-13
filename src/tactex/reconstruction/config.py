@@ -61,7 +61,9 @@ class OptimizerConfig(FileConfig):
 class LRSchedulerConfig(FileConfig):
     """Configuration for learning rate scheduler."""
 
-    type: Literal["step", "reduce_on_plateau"] = Field(default="reduce_on_plateau")
+    type: Literal["step", "reduce_on_plateau"] | None = Field(
+        default="reduce_on_plateau"
+    )
     step_size: int = Field(default=10, gt=0)
     gamma: float = Field(default=0.1, gt=0)
     factor: float = Field(default=0.1, gt=0)
