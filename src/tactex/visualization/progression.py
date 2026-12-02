@@ -5,6 +5,7 @@ from matplotlib.colors import ListedColormap
 from torch import nn
 
 from tactex.sensing.raycasting import cast, sample, traverse
+from tactex.sensing.raycasting_optimized import sample_and_cast_dda
 from tactex.typing import OccupancyGrid2D, TraversalGrid2D
 
 
@@ -64,8 +65,8 @@ def show(
     model.eval()
 
     rng = np.random.default_rng(seed)
-    rays = sample(resolution=resolution, b=k, n=n, rng=rng)
-    traversals = traverse(rays=rays, resolution=resolution)
+    # rays = sample(resolution=resolution, b=k, n=n, rng=rng)
+    # traversals = traverse(rays=rays, resolution=resolution)
 
     ray_counts = np.arange(1, n + 1)
     if snapshot_interval is not None:
@@ -81,8 +82,8 @@ def show(
     snap_preds: dict[int, np.ndarray] = {}
 
     for j, r in enumerate(ray_counts):
-        grids: TraversalGrid2D = cast(
-            occupancy_grids=gt, traversals=traversals, num_rays=np.full((k, 1), r)
+        grids: TraversalGrid2D = sample_and_cast_dda(
+            occupancy_grids=gt, num_rays=np.full((k, 1), r), rng=np.random.default_rng()
         )
         x = torch.from_numpy(grids).to(device, torch.float32)
         probs = torch.sigmoid(model(x))[:, 0].cpu().numpy()
