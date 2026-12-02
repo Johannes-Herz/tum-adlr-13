@@ -35,8 +35,8 @@ class TwoAngleActionMapper(ActionMapper[ContinuousAction]):
         start: np.ndarray = (
             np.stack(
                 [
-                    radius * np.cos(action[..., 0]),
-                    radius * np.sin(action[..., 0]),
+                    radius * np.cos(angles[..., 0]),
+                    radius * np.sin(angles[..., 0]),
                 ],
                 axis=-1,
             )
@@ -45,8 +45,8 @@ class TwoAngleActionMapper(ActionMapper[ContinuousAction]):
         end: np.ndarray = (
             np.stack(
                 [
-                    radius * np.cos(action[..., 1]),
-                    radius * np.sin(action[..., 1]),
+                    radius * np.cos(angles[..., 1]),
+                    radius * np.sin(angles[..., 1]),
                 ],
                 axis=-1,
             )
