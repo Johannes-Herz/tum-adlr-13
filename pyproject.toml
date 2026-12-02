@@ -22,6 +22,7 @@ dependencies = [
     "tqdm>=4.70.1",
     "wandb>=0.31.0",
     "onnx>=1.23.2",
+    "stable-baselines3[extra]>=2.9.2",
 ]
 
 [project.scripts]

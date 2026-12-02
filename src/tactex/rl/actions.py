@@ -1,0 +1,56 @@
+from abc import ABC, abstractmethod
+
+import gymnasium as gym
+import numpy as np
+
+from tactex.typing import Ray2D
+
+type ContinuousAction = np.ndarray[tuple[int, 2], np.dtype[np.float32]]
+type DiscreteAction = np.ndarray[tuple[int, 2], np.dtype[np.int32]]
+type Action = ContinuousAction | DiscreteAction
+
+
+class ActionMapper[TAction: Action](ABC):
+    @property
+    @abstractmethod
+    def space(self) -> gym.Space: ...
+
+    @abstractmethod
+    def to_rays(self, action: TAction) -> Ray2D:
+        pass
+
+
+class TwoAngleActionMapper(ActionMapper[ContinuousAction]):
+    def __init__(self, resolution: int):
+        self.resolution: int = resolution
+
+    @property
+    def space(self) -> gym.spaces.Box:
+        return gym.spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
+
+    def to_rays(self, action: ContinuousAction) -> Ray2D:
+        angles: np.ndarray = (action + 1.0) * np.pi
+        radius: float = float(self.resolution / 2 * np.sqrt(2))
+        center: np.ndarray = np.array([self.resolution / 2, self.resolution / 2])
+        start: np.ndarray = (
+            np.stack(
+                [
+                    radius * np.cos(action[..., 0]),
+                    radius * np.sin(action[..., 0]),
+                ],
+                axis=-1,
+            )
+            + center
+        )
+        end: np.ndarray = (
+            np.stack(
+                [
+                    radius * np.cos(action[..., 1]),
+                    radius * np.sin(action[..., 1]),
+                ],
+                axis=-1,
+            )
+            + center
+        )
+        rays: Ray2D = np.stack([start, end], axis=-2)
+        return rays[:, None, ...]
