@@ -124,6 +124,10 @@ class LRSchedulerManager(ModuleManager[LRSchedulerConfig]):
 
 
 class DataManager(ModuleManager[DataConfig]):
+    def __init__(self, config: DataConfig):
+        super().__init__(config)
+        self._dataset_cache: dict[tuple, OccupancyGridDataset] = {}
+
     @classmethod
     def _build_dataloader(
         cls,
@@ -143,32 +147,33 @@ class DataManager(ModuleManager[DataConfig]):
             optimized=True,
         )
 
-    @classmethod
-    def _build_datasets(
-        cls,
-        cfg: DataConfig,
-        splits: tuple[Literal["train", "val", "test"]] | None = (
-            "train",
-            "val",
-            "test",
-        ),
-    ) -> tuple:
-        dataset_dir: Path = (
-            get_settings().data_root
-            / "datasets"
-            / cfg.name
-            / f"res{cfg.resolution:03d}"
-            / f"v{cfg.version:03d}"
+    def _get_dataset(
+        self, cfg: DataConfig, split: Literal["train", "val", "test"]
+    ) -> OccupancyGridDataset:
+        limit: int | None = cfg.limits.get(split, None)
+        cache_key: tuple = (
+            cfg.name,
+            cfg.resolution,
+            cfg.version,
+            cfg.in_memory,
+            split,
+            limit,
         )
-        return tuple(
-            OccupancyGridDataset(
+        if cache_key not in self._dataset_cache:
+            dataset_dir: Path = (
+                get_settings().data_root
+                / "datasets"
+                / cfg.name
+                / f"res{cfg.resolution:03d}"
+                / f"v{cfg.version:03d}"
+            )
+            self._dataset_cache[cache_key] = OccupancyGridDataset(
                 root=dataset_dir,
                 split=split,
                 in_memory=cfg.in_memory,
-                limit=cfg.limits.get(split, None),
+                limit=limit,
             )
-            for split in splits
-        )
+        return self._dataset_cache[cache_key]
 
     def build(
         self,
@@ -180,10 +185,9 @@ class DataManager(ModuleManager[DataConfig]):
         ),
     ) -> tuple:
         cfg: DataConfig = self._resolve_config(config)
-        datasets = self._build_datasets(cfg=cfg, splits=splits)
         return tuple(
-            self._build_dataloader(dataset, cfg=cfg, split=split)
-            for split, dataset in zip(splits, datasets)
+            self._build_dataloader(self._get_dataset(cfg, split), cfg=cfg, split=split)
+            for split in splits
         )
 
 
