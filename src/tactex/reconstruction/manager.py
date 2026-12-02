@@ -31,11 +31,15 @@ class ModuleManager[TConfig: FileConfig](ABC):
     def __init__(self, config: TConfig):
         self.config: TConfig = config
 
-    def _resolve_config(self, overrides: dict | None = None) -> TConfig:
-        if not overrides:
+    def _resolve_config(self, overrides: TConfig | dict | None = None) -> TConfig:
+        if overrides is None:
             return self.config
-        valid_keys = type(self.config).model_fields.keys()
-        filtered = {k: v for k, v in overrides.items() if k in valid_keys}
+        if isinstance(overrides, type(self.config)):
+            return overrides
+        valid_keys: set[str] = type(self.config).model_fields.keys()
+        filtered: dict[str, Any] = {
+            k: v for k, v in overrides.items() if k in valid_keys
+        }
         return type(self.config).model_validate(self.config.model_dump() | filtered)
 
     @abstractmethod
@@ -141,8 +145,14 @@ class DataManager(ModuleManager[DataConfig]):
 
     @classmethod
     def _build_datasets(
-        cls, cfg: DataConfig
-    ) -> tuple[OccupancyGridDataset, OccupancyGridDataset, OccupancyGridDataset]:
+        cls,
+        cfg: DataConfig,
+        splits: tuple[Literal["train", "val", "test"]] | None = (
+            "train",
+            "val",
+            "test",
+        ),
+    ) -> tuple:
         dataset_dir: Path = (
             get_settings().data_root
             / "datasets"
@@ -150,48 +160,30 @@ class DataManager(ModuleManager[DataConfig]):
             / f"res{cfg.resolution:03d}"
             / f"v{cfg.version:03d}"
         )
-        return (
+        return tuple(
             OccupancyGridDataset(
                 root=dataset_dir,
-                split="train",
+                split=split,
                 in_memory=cfg.in_memory,
-                limit=cfg.limits.get("train", None),
-            ),
-            OccupancyGridDataset(
-                root=dataset_dir,
-                split="val",
-                in_memory=cfg.in_memory,
-                limit=cfg.limits.get("val", None),
-            ),
-            OccupancyGridDataset(
-                root=dataset_dir,
-                split="test",
-                in_memory=cfg.in_memory,
-                limit=cfg.limits.get("test", None),
-            ),
+                limit=cfg.limits.get(split, None),
+            )
+            for split in splits
         )
 
     def build(
-        self, config: dict | None = None
-    ) -> tuple[
-        torch.utils.data.DataLoader,
-        torch.utils.data.DataLoader,
-        torch.utils.data.DataLoader,
-    ]:
+        self,
+        config: dict | None = None,
+        splits: tuple[Literal["train", "val", "test"]] | None = (
+            "train",
+            "val",
+            "test",
+        ),
+    ) -> tuple:
         cfg: DataConfig = self._resolve_config(config)
-        train_dataset, val_dataset, test_dataset = self._build_datasets(cfg=cfg)
-        return (
-            self._build_dataloader(
-                train_dataset,
-                cfg=cfg,
-                split="train",
-            ),
-            self._build_dataloader(val_dataset, cfg=cfg, split="val"),
-            self._build_dataloader(
-                test_dataset,
-                cfg=cfg,
-                split="test",
-            ),
+        datasets = self._build_datasets(cfg=cfg, splits=splits)
+        return tuple(
+            self._build_dataloader(dataset, cfg=cfg, split=split)
+            for split, dataset in zip(splits, datasets)
         )
 
 
@@ -247,35 +239,32 @@ class TrainManager:
         )  # NOTE: The threshold is hardcoded here, but it could and should be made configurable if needed.
         return build_trackers(metrics=metrics, device=self.config.device)
 
-    @classmethod
-    def extract_namespace(cls, config: dict | None, namespace: str) -> dict | None:
-        if not config:
-            return None
-        prefix: str = f"{namespace}."
-        return {
-            key.removeprefix(prefix): value
-            for key, value in config.items()
-            if key.startswith(prefix)
-        }
+    def _resolve_train_config(self, overrides: dict[str, Any] | None) -> TrainConfig:
+        if not overrides:
+            return self.config
+        data: dict[str, Any] = self.config.model_dump(mode="python")
+        for key, value in overrides.items():
+            if "." in key:
+                section, field = key.split(".", 1)
+                if isinstance(data.get(section), dict):
+                    data[section][field] = value
+            elif key in data:
+                data[key] = value
+        return TrainConfig.model_validate(data)
 
-    def _build_modules(self, config: dict | None = None) -> tuple:
-        model: torch.nn.Module = self.model_manager.build(
-            config=self.extract_namespace(config, "model")
+    def _build_modules(self, config: TrainConfig | None = None) -> tuple:
+        cfg: TrainConfig = config or self.config
+        model: torch.nn.Module = self.model_manager.build(config=cfg.model)
+        train_dataloader, val_dataloader = self.data_manager.build(
+            config=cfg.data, splits=("train", "val")
         )
-        train_dataloader, val_dataloader, _ = self.data_manager.build(
-            config=self.extract_namespace(config, "data")
-        )
-        loss_fn: torch.nn.Module = self.loss_manager.build(
-            config=self.extract_namespace(config, "loss")
-        )
+        loss_fn: torch.nn.Module = self.loss_manager.build(config=cfg.loss)
         optimizer: torch.optim.Optimizer = self.optimizer_manager.build(
-            model=model, config=self.extract_namespace(config, "optimizer")
+            model=model, config=cfg.optimizer
         )
-
         lr_scheduler: torch.optim.lr_scheduler.LRScheduler | None = (
             self.lr_scheduler_manager.build(
-                optimizer=optimizer,
-                config=self.extract_namespace(config, "lr_scheduler"),
+                optimizer=optimizer, config=cfg.lr_scheduler
             )
         )
         train_tracker, val_tracker = self._build_trackers(loss_fn=loss_fn)
@@ -339,8 +328,14 @@ class TrainManager:
     def _sweep(self):
         with WandBRun() as wandb_run:
             run_config: dict = dict(wandb_run.run.config)
+            try:
+                train_config: TrainConfig = self._resolve_train_config(run_config)
+            except ValueError as e:
+                print(f"Skipping run due to invalid configuration ({e}): {run_config}")
+                return
+
             wandb_run.run.config.update(
-                self.config.model_dump(mode="json"),
+                train_config.model_dump(mode="json"),
                 allow_val_change=False,
             )
             callbacks = [wandb_run]
@@ -354,9 +349,9 @@ class TrainManager:
                     lr_scheduler,
                     train_tracker,
                     val_tracker,
-                ) = self._build_modules(config=run_config)
+                ) = self._build_modules(config=train_config)
             except ValueError:
-                print(f"Skipping run due to invalid configuration: {run_config}")
+                print(f"Skipping run due to invalid configuration: {train_config}")
                 return
 
             train(
@@ -367,8 +362,8 @@ class TrainManager:
                 optimizer=optimizer,
                 train_tracker=train_tracker,
                 val_tracker=val_tracker,
-                epochs=self.config.epochs,
-                device=self.config.device,
+                epochs=train_config.epochs,
+                device=train_config.device,
                 lr_scheduler=lr_scheduler,
                 callbacks=callbacks,
             )
