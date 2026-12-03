@@ -33,8 +33,8 @@ class RadialSweepPolicy[TAction: Action](TactexPolicy[TAction]):
     def __init__(self, action_space: gym.Space, max_steps: int):
         super().__init__(action_space)
         self._max_steps = max_steps
-        self._angles: np.ndarray = np.linspace(
-            1 - 0.0, 1.0, self._max_steps, endpoint=False, dtype=np.float32
+        self._starts: np.ndarray = np.linspace(
+            -1.0, 1.0, self._max_steps, endpoint=False, dtype=np.float32
         )
         self._step: int = 0
 
