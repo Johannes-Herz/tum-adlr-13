@@ -230,7 +230,10 @@ class TrainManager:
         if self.config.ckpt_every > 0:
             base_dir: Path = self.config.ckpt_path or (get_settings().models_root)
             checkpointer_save_dir: Path = (
-                base_dir / self.config.data.name / (run_id or self.config.name)
+                base_dir
+                / "reconstruction"
+                / self.config.data.name
+                / (run_id or self.config.name)
             )
             callbacks.append(
                 Checkpointer(
