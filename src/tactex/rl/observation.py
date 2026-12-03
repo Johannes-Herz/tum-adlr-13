@@ -14,7 +14,7 @@ class ObservationMapper(gym.Space):
         return gym.spaces.Box(
             low=0.0,
             high=1.0,
-            shape=(4, self.resolution, self.resolution),
+            shape=(5, self.resolution, self.resolution),
             dtype=np.float32,
         )
 
