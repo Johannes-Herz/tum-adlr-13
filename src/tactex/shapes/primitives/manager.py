@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from tqdm.auto import tqdm
 
 from tactex import paths
 from tactex.shapes.ioop import TIMESTAMP_FORMAT, _does_seed_exist, _to_json
@@ -30,7 +31,7 @@ class PrimitiveGenerationResult:
     primitive_config: PrimitiveConfig
     seed: int
     occupancy_grids: OccupancyGrid2D
-    sdf_grids: SDFGrid2D
+    sdf_grids: SDFGrid2D | None
     sample_params: sampling.SampleParams
     split: SplitConfig
 
@@ -188,7 +189,9 @@ class PrimitiveManager:
     def run(self, allow_seed_reuse: bool = False) -> dict[str, Path]:
         """Generate and save configured primitives one at a time, returning their versioned paths."""
         saved_paths: dict[str, Path] = {}
-        for primitive_config in self.primitive_configs:
+        for primitive_config in tqdm(
+            self.primitive_configs, leave=True, desc="Generating primitives"
+        ):
             result: PrimitiveGenerationResult = self.generate(
                 primitive_config=primitive_config
             )
