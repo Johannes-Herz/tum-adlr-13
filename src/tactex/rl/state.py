@@ -39,9 +39,3 @@ class TactexState:
             step=self.step,
             max_steps=self.max_steps,
         )
-
-    def to_observation(self) -> dict[str, OccupancyGrid2D]:
-        return {
-            "traversal_grids": self.traversal_grids,
-            "predictions": self.predictions,
-        }
