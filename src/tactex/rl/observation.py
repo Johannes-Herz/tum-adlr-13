@@ -14,7 +14,6 @@ class Observation(TypedDict):
 
 class ObservationMapper:
     def __init__(self, resolution: int):
-        super().__init__(shape=(3, resolution, resolution), dtype=np.float32)
         self.resolution: int = resolution
 
     @property
