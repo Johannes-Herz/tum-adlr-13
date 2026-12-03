@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 
 import numpy as np
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from tactex.configs import FileConfig
 
@@ -19,6 +19,7 @@ class GridConfig(FileConfig):
 class BasePrimitiveConfig(FileConfig):
     primitive: str
     num_samples: int
+    seed: int | None = None
     max_retries: int = 25
 
 
@@ -56,7 +57,37 @@ PRIMITIVE_CONFIGS_REGISTRY: dict[str, type[PrimitiveConfig]] = {
 }
 
 
+class SplitConfig(FileConfig):
+    ratios: tuple[float, float, float]
+    seed: int
+    train: list[int]
+    val: list[int]
+    test: list[int]
+
+    def __getitem__(self, split: str) -> list[int]:
+        if split == "train":
+            return self.train
+        elif split == "val":
+            return self.val
+        elif split == "test":
+            return self.test
+        else:
+            raise ValueError(f"Invalid split: {split!r}")
+
+
 class GenerationConfig(FileConfig):
     seed: int = 42
+    split_ratios: tuple[float, float, float] = (0.8, 0.1, 0.1)
     grid_config: GridConfig = GridConfig()
     primitive_configs: list[PrimitiveConfig]
+
+    @field_validator("split_ratios")
+    @classmethod
+    def _validate_split_ratios(
+        cls, ratios: tuple[float, float, float]
+    ) -> tuple[float, float, float]:
+        if any(r < 0.0 for r in ratios) or not np.isclose(sum(ratios), 1.0):
+            raise ValueError(
+                f"split_ratios must be non-negative and sum to 1.0, got {ratios}"
+            )
+        return ratios
