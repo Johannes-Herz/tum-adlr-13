@@ -34,16 +34,15 @@ class RadialSweepPolicy[TAction: Action](TactexPolicy[TAction]):
         super().__init__(action_space)
         self._max_steps = max_steps
         self._angles: np.ndarray = np.linspace(
-            0.0, 2 * np.pi, self._max_steps, endpoint=False, dtype=np.float32
+            1 - 0.0, 1.0, self._max_steps, endpoint=False, dtype=np.float32
         )
         self._step: int = 0
 
     def act(self, observation: np.ndarray) -> TAction:
         B = observation.shape[0]
-        start = self._angles[self._step % self._max_steps]
-        end = (start + np.pi) % (2 * np.pi)
+        start = self.starts[self._step % len(self.starts)]
         self._step += 1
-        return np.tile(np.array([start, end], dtype=np.float32), (B, 1))
+        return np.tile(np.array([start, 0.0], dtype=np.float32), (B, 1))
 
 
 class ModelPolicy[TAction: Action](TactexPolicy[TAction]):
