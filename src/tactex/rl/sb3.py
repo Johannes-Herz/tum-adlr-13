@@ -45,7 +45,11 @@ class TactexSB3Wrapper(VecEnv):
         if dones.any():
             for i in range(self.num_envs):
                 if dones[i]:
-                    infos[i]["terminal_observation"] = observation[i]
+                    infos[i]["terminal_observation"] = (
+                        {k: v[i] for k, v in observation.items()}
+                        if isinstance(observation, dict)
+                        else observation[i]
+                    )
             observation, _ = self.env.reset()
 
         return observation, rewards, dones, infos
