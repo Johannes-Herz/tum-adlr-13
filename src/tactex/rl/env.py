@@ -149,6 +149,7 @@ class TactexEnv(gym.vector.VectorEnv):
                 self._axes = self._fig.subplots(1, 3)
             else:
                 self._fig, self._axes = plt.subplots(1, 3, figsize=(9, 3))
+            self._fig.tight_layout()
 
         titles = [
             "Ground Truth",
@@ -163,8 +164,6 @@ class TactexEnv(gym.vector.VectorEnv):
             ax.imshow(img, cmap=cmap, vmin=0, vmax=1)
             ax.set_title(title)
             ax.axis("off")
-
-        self._fig.tight_layout()
 
         if self.render_mode == "human":
             plt.pause(0.05)
