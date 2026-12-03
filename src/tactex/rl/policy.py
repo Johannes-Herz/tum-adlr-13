@@ -40,7 +40,7 @@ class RadialSweepPolicy[TAction: Action](TactexPolicy[TAction]):
 
     def act(self, observation: np.ndarray) -> TAction:
         B = observation.shape[0]
-        start = self.starts[self._step % len(self.starts)]
+        start = self._starts[self._step % len(self._starts)]
         self._step += 1
         return np.tile(np.array([start, 0.0], dtype=np.float32), (B, 1))
 
