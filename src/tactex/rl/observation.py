@@ -19,6 +19,8 @@ class ObservationMapper(gym.Space):
         )
 
     def from_state(self, state: TactexState) -> np.ndarray:
-        return np.concatenate(
-            [state.traversal_grids, state.predictions], axis=1
+        uncertainty: np.ndarray = 4.0 * state.predictions * (1.0 - state.predictions)
+        grid = np.concatenate(
+            [state.traversal_grids, state.predictions, uncertainty], axis=1
         ).astype(np.float32)
+        return grid
