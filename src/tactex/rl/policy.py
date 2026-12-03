@@ -45,6 +45,30 @@ class RadialSweepPolicy[TAction: Action](TactexPolicy[TAction]):
         return np.tile(np.array([start, 0.0], dtype=np.float32), (B, 1))
 
 
+class Base2VanDerCorputPolicy[TAction: Action](TactexPolicy[TAction]):
+    def __init__(self, action_space: gym.Space, max_steps: int):
+        super().__init__(action_space)
+        self._max_steps = max_steps
+        self._step: int = 0
+
+    def act(self, observation: np.ndarray) -> TAction:
+        B = observation.shape[0]
+        start = 2 * self._van_der_corput(self._step % self._max_steps) - 1.0
+        self._step += 1
+        return np.tile(np.array([start, 0.0], dtype=np.float32), (B, 1))
+
+    @staticmethod
+    def _van_der_corput(n: int) -> float:
+        """Compute the n-th element of the base-2 van der Corput sequence."""
+        vdc: float = 0.0
+        denom: float = 1.0
+        while n > 0:
+            denom *= 2.0
+            n, remainder = divmod(n, 2)
+            vdc += remainder / denom
+        return vdc
+
+
 class ModelPolicy[TAction: Action](TactexPolicy[TAction]):
     def __init__(self, action_space: gym.Space, model: torch.nn.Module):
         super().__init__(action_space)
