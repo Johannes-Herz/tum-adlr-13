@@ -178,6 +178,7 @@ class UNet(nn.Module):
         """
         super().__init__()
         self.config: dict = {
+            "type": "unet",
             "in_channels": in_channels,
             "out_channels": out_channels,
             "widths": list(widths),

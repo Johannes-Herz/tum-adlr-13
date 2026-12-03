@@ -26,7 +26,7 @@ class DataConfig(FileConfig):
 class ModelConfig(FileConfig):
     """Configuration for the model architecture."""
 
-    type: Literal["unet"] = Field(default="unet")
+    type: Literal["unet", "resunet"] = Field(default="unet")
     checkpoint_path: Path | None = Field(default=None)
     in_channels: int = Field(default=3, gt=0)
     out_channels: int = Field(default=1, gt=0)
@@ -35,6 +35,7 @@ class ModelConfig(FileConfig):
     base_width: int | None = Field(default=None, gt=0)
     max_width: int | None = Field(default=None, gt=0)
     kernel_size: int = Field(default=3, gt=0)
+    n_blocks: int = Field(default=1, gt=0)
 
     @model_validator(mode="after")
     def _validate_architecture(self) -> Self:
