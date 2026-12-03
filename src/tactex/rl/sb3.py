@@ -3,7 +3,9 @@ from typing import Any
 import numpy as np
 from stable_baselines3.common.vec_env import VecEnv
 
+from tactex.rl.actions import Action
 from tactex.rl.env import TactexEnv
+from tactex.rl.observation import Observation
 
 
 class TactexSB3Wrapper(VecEnv):
@@ -15,22 +17,22 @@ class TactexSB3Wrapper(VecEnv):
             observation_space=env.single_observation_space,
             action_space=env.single_action_space,
         )
-        self.env = env
-        self._actions: np.ndarray | None = None
+        self.env: TactexEnv = env
+        self.actions: Action | None = None
         self.render_mode = getattr(self.env, "render_mode", None)
 
-    def reset(self) -> np.ndarray:
-        obs, _ = self.env.reset()
-        return obs
+    def reset(self) -> Observation:
+        observation, _ = self.env.reset()
+        return observation
 
-    def step_async(self, actions: np.ndarray) -> None:
-        self._actions = actions
+    def step_async(self, actions: Action) -> None:
+        self.actions: Action = actions
 
     def step_wait(
         self,
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[dict[str, Any]]]:
-        obs, rewards, terminated, truncated, info = self.env.step(self._actions)
-        dones = np.logical_or(terminated, truncated)
+    ) -> tuple[Observation, np.ndarray, np.ndarray, list[dict[str, Any]]]:
+        observation, rewards, terminated, truncated, info = self.env.step(self.actions)
+        dones: np.ndarray = terminated | truncated
 
         infos: list[dict[str, Any]] = [
             {
@@ -43,10 +45,10 @@ class TactexSB3Wrapper(VecEnv):
         if dones.any():
             for i in range(self.num_envs):
                 if dones[i]:
-                    infos[i]["terminal_observation"] = obs[i]
-            obs, _ = self.env.reset()
+                    infos[i]["terminal_observation"] = observation[i]
+            observation, _ = self.env.reset()
 
-        return obs, rewards, dones, infos
+        return observation, rewards, dones, infos
 
     def close(self) -> None:
         self.env.close()
@@ -73,5 +75,5 @@ class TactexSB3Wrapper(VecEnv):
         indices = self._get_indices(indices)
         return [isinstance(self.env, wrapper_class) for _ in indices]
 
-    def render(self, mode: str | None = None) -> np.ndarray | None:
+    def render(self) -> np.ndarray | None:
         return self.env.render()
