@@ -7,9 +7,9 @@ from tactex.rl.state import TactexState
 
 
 class Observation(TypedDict):
-    traversal_grid: np.ndarray
-    prediction: np.ndarray
-    uncertainty: np.ndarray
+    traversal_grids: np.ndarray
+    predictions: np.ndarray
+    uncertainties: np.ndarray
 
 
 class ObservationMapper:
@@ -21,19 +21,19 @@ class ObservationMapper:
     def space(self) -> gym.spaces.Box:
         return gym.spaces.Dict(
             spaces={
-                "traversal_grid": gym.spaces.Box(
+                "traversal_grids": gym.spaces.Box(
                     low=0.0,
                     high=1.0,
                     shape=(3, self.resolution, self.resolution),
                     dtype=np.float32,
                 ),
-                "prediction": gym.spaces.Box(
+                "predictions": gym.spaces.Box(
                     low=0.0,
                     high=1.0,
                     shape=(1, self.resolution, self.resolution),
                     dtype=np.float32,
                 ),
-                "uncertainty": gym.spaces.Box(
+                "uncertainties": gym.spaces.Box(
                     low=0.0,
                     high=1.0,
                     shape=(1, self.resolution, self.resolution),
@@ -44,9 +44,9 @@ class ObservationMapper:
 
     def from_state(self, state: TactexState) -> Observation:
         return {
-            "traversal_grid": state.traversal_grids.astype(np.float32),
-            "prediction": state.predictions.astype(np.float32),
-            "uncertainty": (4.0 * state.predictions * (1.0 - state.predictions)).astype(
-                np.float32
-            ),
+            "traversal_grids": state.traversal_grids.astype(np.float32),
+            "predictions": state.predictions.astype(np.float32),
+            "uncertainties": (
+                4.0 * state.predictions * (1.0 - state.predictions)
+            ).astype(np.float32),
         }
