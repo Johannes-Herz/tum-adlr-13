@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Self
 
+import numpy as np
+
 from tactex.typing import OccupancyGrid2D, TraversalGrid2D
 
 
@@ -8,7 +10,7 @@ from tactex.typing import OccupancyGrid2D, TraversalGrid2D
 class TactexState:
     occupancy_grids: OccupancyGrid2D
     traversal_grids: TraversalGrid2D
-    predictions: OccupancyGrid2D
+    predictions: np.ndarray
     step: int
     max_steps: int
 
