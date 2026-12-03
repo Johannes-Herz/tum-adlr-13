@@ -20,7 +20,7 @@ class ActionMapper[TAction: Action](ABC):
         pass
 
 
-class TwoAngleActionMapper(ActionMapper[ContinuousAction]):
+class AbsoluteAngleActionMapper(ActionMapper[ContinuousAction]):
     def __init__(self, resolution: int):
         self.resolution: int = resolution
 
@@ -47,6 +47,42 @@ class TwoAngleActionMapper(ActionMapper[ContinuousAction]):
                 [
                     radius * np.cos(angles[..., 1]),
                     radius * np.sin(angles[..., 1]),
+                ],
+                axis=-1,
+            )
+            + center
+        )
+        rays: Ray2D = np.stack([start, end], axis=-2)
+        return rays[:, None, ...]
+
+
+class RelativeAngleActionMapper(ActionMapper[ContinuousAction]):
+    def __init__(self, resolution: int):
+        self.resolution: int = resolution
+
+    @property
+    def space(self) -> gym.spaces.Box:
+        return gym.spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
+
+    def to_rays(self, action: ContinuousAction) -> Ray2D:
+        angles: np.ndarray = (action + 1.0) * np.pi
+        radius: float = float(self.resolution / 2 * np.sqrt(2))
+        center: np.ndarray = np.array([self.resolution / 2, self.resolution / 2])
+        start: np.ndarray = (
+            np.stack(
+                [
+                    radius * np.cos(angles[..., 0]),
+                    radius * np.sin(angles[..., 0]),
+                ],
+                axis=-1,
+            )
+            + center
+        )
+        end: np.ndarray = (
+            np.stack(
+                [
+                    radius * np.cos(angles[..., 0] + angles[..., 1]),
+                    radius * np.sin(angles[..., 0] + angles[..., 1]),
                 ],
                 axis=-1,
             )
