@@ -44,10 +44,10 @@ def _primitive_rng(seed: int, primitive_name: str) -> np.random.Generator:
 
 
 class PrimitiveManager:
-    """Generate, split, and save primitive occupancy grids under `data/generated/`.
+    """Generate, split, and save primitive occupancy grids under `data/datasets/`.
 
     Each saved primitive version has the layout:
-    `<data_root>/generated/<primitive>/res<R>/v<NNN>/`:
+    `<data_root>/datasets/<primitive>/res<R>/v<NNN>/`:
       - `train.npy`, `val.npy`, `test.npy`: bool arrays of shape `(n_split, R, R)`
       - `splits.json`: `ratios`, `seed`, and `train`/`val`/`test` index lists
       - `metadata.json`: generation config, seed, split counts, and array shapes
@@ -141,9 +141,7 @@ class PrimitiveManager:
                 f"occupancy_grids has shape {occupancy_grids.shape}. Expected {expected_shape}."
             )
 
-        base_path: Path = paths.generator_dir(
-            generator=generator, resolution=resolution
-        )
+        base_path: Path = paths.dataset_dir(dataset=generator, resolution=resolution)
         if not allow_seed_reuse and _does_seed_exist(base_path=base_path, seed=seed):
             raise ValueError(
                 f"Seed {seed} was already used for generator {generator!r} at resolution "
