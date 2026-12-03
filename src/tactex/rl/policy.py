@@ -34,7 +34,8 @@ class RandomPolicy(TactexPolicy):
         super().__init__(action_mapper)
 
     def act(self, observation: Observation, deterministic: bool = True) -> Action:
-        return self.action_space.sample()
+        B = observation["traversal_grids"].shape[0]
+        return np.stack([self.action_space.sample() for _ in range(B)], axis=0)
 
     def reset(self) -> None:
         pass
