@@ -102,7 +102,9 @@ class TactexEnv(gym.vector.VectorEnv):
         super().reset(**kwargs)
 
         indices: np.ndarray = np.random.choice(
-            len(self.dataset), size=self.num_envs, replace=False
+            len(self.dataset),
+            size=self.num_envs,
+            replace=len(self.dataset) < self.num_envs,
         )
         occupancy_grids: np.ndarray = self.dataset[indices].astype(np.bool)
         _zeros: np.ndarray = np.zeros_like(occupancy_grids)
