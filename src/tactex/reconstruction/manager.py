@@ -16,6 +16,7 @@ from tactex.reconstruction.config import (
     DataConfig,
     LossConfig,
     LRSchedulerConfig,
+    MetricConfig,
     ModelConfig,
     OptimizerConfig,
     TrainConfig,
@@ -239,6 +240,18 @@ class LossManager(ModuleManager[LossConfig]):
         raise ValueError(f"Unsupported loss function: {cfg.type}")
 
 
+class MetricManager(ModuleManager[MetricConfig]):
+    def build(
+        self, config: MetricConfig | None = None, loss_fn: torch.nn.Module | None = None
+    ) -> MetricCollection:
+        cfg: MetricConfig = self._resolve_config(config)
+        return build_metrics(
+            loss_fn=loss_fn,
+            threshold=cfg.threshold,
+            metrics=cfg.names,
+        )
+
+
 class TrainManager:
     def __init__(self, config: TrainConfig):
         self.config: TrainConfig = config
@@ -249,6 +262,7 @@ class TrainManager:
         self.lr_scheduler_manager: LRSchedulerManager = LRSchedulerManager(
             config=self.config.lr_scheduler
         )
+        self.metrics_manager: MetricManager = MetricManager(config=self.config.metrics)
         self.data_manager: DataManager = DataManager(config=self.config.data)
         self.loss_manager: LossManager = LossManager(config=self.config.loss)
 
@@ -276,9 +290,7 @@ class TrainManager:
     def _build_trackers(
         self, loss_fn: torch.nn.Module
     ) -> tuple[MetricTracker, MetricTracker]:
-        metrics: MetricCollection = build_metrics(
-            loss_fn=loss_fn, threshold=0.5
-        )  # NOTE: The threshold is hardcoded here, but it could and should be made configurable if needed.
+        metrics: MetricCollection = self.metrics_manager.build(loss_fn=loss_fn)
         return build_trackers(metrics=metrics, device=self.config.device)
 
     def _resolve_train_config(self, overrides: dict[str, Any] | None) -> TrainConfig:

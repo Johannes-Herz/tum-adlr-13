@@ -21,6 +21,7 @@ class OccupancyGridDataset(Dataset):
     as it each split will load the enitre dataset into memory.
     """
 
+    @timed()
     def __init__(
         self,
         root: Path,

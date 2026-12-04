@@ -14,6 +14,16 @@ from torchmetrics.classification import (
     BinaryRecall,
 )
 
+MetricName = Literal[
+    "loss",
+    "iou_occ",
+    "accuracy",
+    "precision",
+    "recall",
+    "f1",
+    "chamfer",
+]
+
 
 class LossMetric(Metric):
     """Sample-weighted mean of a loss over all batches since the last reset.
@@ -157,8 +167,21 @@ class ChamferDistanceMetric(Metric):
         return self.chamfer_distance / self.n_samples
 
 
+REGISTRY: dict[MetricName, type[Metric]] = {
+    "loss": LossMetric,
+    "iou_occ": BinaryJaccardIndex,
+    "accuracy": BinaryAccuracy,
+    "precision": BinaryPrecision,
+    "recall": BinaryRecall,
+    "f1": BinaryF1Score,
+    "chamfer": ChamferDistanceMetric,
+}
+
+
 def build_metrics(
-    loss_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor], threshold: float
+    loss_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+    threshold: float,
+    metrics: list[MetricName] | None = None,
 ) -> MetricCollection:
     """Build the metric collection for binary occupancy reconstruction.
 
@@ -169,20 +192,18 @@ def build_metrics(
     Args:
         loss_fn: Loss tracked as ``"loss"``; should be the training loss.
         threshold: Probability above which a cell counts as occupied.
-
+        metrics: Optional list of metric names to include. If ``None``, all metrics are included. Valid names are ``"loss"``, ``"iou_occ"``,
+            ``"accuracy"``, ``"precision"``, ``"recall"``, ``"f1"``, and ``"chamfer"``.
     Returns:
-        Collection with keys ``loss``, ``iou_occ``, ``accuracy``, ``precision``,
+        MetricCollection with keys ``loss``, ``iou_occ``, ``accuracy``, ``precision``,
         ``recall`` and ``f1``. Every metric defines ``higher_is_better``.
     """
     return MetricCollection(
         metrics={
-            "loss": LossMetric(loss_fn=loss_fn),
-            "iou_occ": BinaryJaccardIndex(threshold=threshold),
-            "accuracy": BinaryAccuracy(threshold=threshold),
-            "precision": BinaryPrecision(threshold=threshold),
-            "recall": BinaryRecall(threshold=threshold),
-            "f1": BinaryF1Score(threshold=threshold),
-            "chamfer": ChamferDistanceMetric(threshold=threshold, mode="contour"),
+            name: REGISTRY[name](loss_fn=loss_fn)
+            if name == "loss"
+            else REGISTRY[name](threshold=threshold)
+            for name in (metrics or REGISTRY.keys())
         }
     )
 

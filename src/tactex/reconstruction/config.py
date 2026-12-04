@@ -6,6 +6,7 @@ import torch
 from pydantic import Field, field_serializer, field_validator, model_validator
 
 from tactex.configs import FileConfig
+from tactex.reconstruction.metrics import MetricName
 
 
 class DataConfig(FileConfig):
@@ -81,6 +82,13 @@ class LossConfig(FileConfig):
     eps: float = Field(default=1e-8, gt=0)
 
 
+class MetricConfig(FileConfig):
+    """Configuration for metrics."""
+
+    threshold: float = Field(default=0.5, gt=0)
+    names: list[MetricName] | None = Field(default=None)
+
+
 class WandBConfig(FileConfig):
     """Configuration for WandB logging."""
 
@@ -134,6 +142,7 @@ class TrainConfig(FileConfig):
     optimizer: OptimizerConfig = Field(default_factory=OptimizerConfig)
     lr_scheduler: LRSchedulerConfig = Field(default_factory=LRSchedulerConfig)
     loss: LossConfig = Field(default_factory=LossConfig)
+    metrics: MetricConfig = Field(default_factory=MetricConfig)
     wandb: WandBConfig | None = Field(default=None)
     sweep: SweepConfig | None = Field(default=None)
 
