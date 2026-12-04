@@ -1,6 +1,5 @@
 import gc
 import random
-from abc import ABC, abstractmethod
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Literal
@@ -10,7 +9,7 @@ import torch
 from torchmetrics import MetricCollection, MetricTracker
 
 import wandb
-from tactex.configs import FileConfig
+from tactex.manager import ModuleManager
 from tactex.reconstruction.callbacks import Checkpointer, WandBRun
 from tactex.reconstruction.config import (
     DataConfig,
@@ -28,29 +27,6 @@ from tactex.reconstruction.resunet import ResidualUNet
 from tactex.reconstruction.training import train
 from tactex.reconstruction.unet import UNet
 from tactex.settings import TEST_SEED, VAL_SEED, get_settings
-
-
-class ModuleManager[TConfig: FileConfig](ABC):
-    """Base class for managing modules configured by a FileConfig."""
-
-    def __init__(self, config: TConfig):
-        self.config: TConfig = config
-
-    def _resolve_config(self, overrides: TConfig | dict | None = None) -> TConfig:
-        if overrides is None:
-            return self.config
-        if isinstance(overrides, type(self.config)):
-            return overrides
-        valid_keys: set[str] = type(self.config).model_fields.keys()
-        filtered: dict[str, Any] = {
-            k: v for k, v in overrides.items() if k in valid_keys
-        }
-        return type(self.config).model_validate(self.config.model_dump() | filtered)
-
-    @abstractmethod
-    def build(self, *args: Any, config: dict | None = None, **kwargs: Any) -> Any:
-        """Build the managed component, optionally overriding config values."""
-        ...
 
 
 class ModelManager(ModuleManager[ModelConfig]):
