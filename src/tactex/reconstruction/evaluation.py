@@ -13,6 +13,7 @@ def evaluate(
     dataloader: DataLoader,
     metrics: Metric | MetricCollection | MetricTracker,
     device: torch.device,
+    use_amp: bool = False,
 ):
     """Run the model over a dataset and feed all predictions into ``metrics``.
 
@@ -37,12 +38,18 @@ def evaluate(
         None. Results are read from ``metrics`` afterwards.
     """
     model.eval()
+
+    amp_enabled: bool = use_amp and device.type == "cuda"
+
     for x_batch, y_batch in dataloader:
         x_batch, y_batch = (
             x_batch.to(device, torch.float32),
             y_batch.to(device, torch.float32),
         )
-        with timed("evaluate.forward"):
+        with (
+            timed("evaluate.forward"),
+            torch.amp.autocast("cuda", dtype=torch.float16, enabled=amp_enabled),
+        ):
             logit_batch: torch.Tensor = model(x_batch)
         with timed("evaluate.metrics"):
-            metrics.update(logit_batch.detach(), y_batch.long())
+            metrics.update(logit_batch.detach().float(), y_batch.long())

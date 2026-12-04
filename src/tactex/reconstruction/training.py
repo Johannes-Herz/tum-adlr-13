@@ -26,6 +26,7 @@ def train(
     lr_scheduler: optim.lr_scheduler.LRScheduler | None = None,
     start_epoch: int | None = None,
     callbacks: list[TrainingCallback] | None = None,
+    use_amp: bool = False,
 ) -> None:
     """Train a model and track training and validation metrics per epoch.
 
@@ -63,6 +64,9 @@ def train(
     train_tracker.to(device)
     val_tracker.to(device)
 
+    amp_enabled: bool = use_amp and device.type == "cuda"
+    scaler: torch.amp.GradScaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
+
     start: int = train_tracker.n_steps if start_epoch is None else start_epoch
 
     with tqdm(
@@ -82,24 +86,32 @@ def train(
                             x_batch.to(device, torch.float32),
                             y_batch.to(device, torch.float32),
                         )
-                        with timed("train.forward"):
+                        with (
+                            timed("train.forward"),
+                            torch.amp.autocast(
+                                "cuda", dtype=torch.float16, enabled=amp_enabled
+                            ),
+                        ):
                             logit_batch: torch.Tensor = model(x_batch)
                         with timed("train.loss"):
-                            loss = loss_fn(logit_batch, y_batch)
+                            loss = loss_fn(logit_batch.float(), y_batch)
                         with timed("train.zero_grad"):
                             optimizer.zero_grad()
                         with timed("train.backward"):
-                            loss.backward()
+                            scaler.scale(loss).backward()
                         with timed("train.step"):
-                            optimizer.step()
+                            scaler.step(optimizer)
+                            scaler.update()
                         with timed("train.metrics"):
-                            train_tracker.update(logit_batch.detach(), y_batch.long())
+                            train_tracker.update(
+                                logit_batch.detach().float(), y_batch.long()
+                            )
 
                         batch_tqdm.set_postfix(loss=f"{loss.item():.4f}")
 
             # --- Evaluation ---
             val_tracker.increment()
-            evaluate(model, val_dataloader, val_tracker, device)
+            evaluate(model, val_dataloader, val_tracker, device, use_amp=use_amp)
 
             # ---- Report ----
             results: dict[str, Any] = {
