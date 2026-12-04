@@ -382,6 +382,7 @@ class TrainManager:
                 device=self.config.device,
                 lr_scheduler=lr_scheduler,
                 callbacks=callbacks,
+                use_amp=self.config.use_amp,
             )
 
     @staticmethod
@@ -441,6 +442,7 @@ class TrainManager:
                     device=train_config.device,
                     lr_scheduler=lr_scheduler,
                     callbacks=callbacks,
+                    use_amp=train_config.use_amp,
                 )
             finally:
                 self._cleanup()
