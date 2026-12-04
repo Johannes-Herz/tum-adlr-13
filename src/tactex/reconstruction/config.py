@@ -137,7 +137,7 @@ class TrainConfig(FileConfig):
     )
     ckpt_every: int = Field(default=1, ge=0)
     ckpt_path: Path | None = Field(default=None)
-    use_amp: bool = Field(default=False)
+    use_amp: bool = Field(default=True)
     data: DataConfig = Field(default_factory=DataConfig)
     model: ModelConfig = Field(default_factory=ModelConfig)
     optimizer: OptimizerConfig = Field(default_factory=OptimizerConfig)
