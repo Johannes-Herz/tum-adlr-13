@@ -211,6 +211,13 @@ class DataManager(ModuleManager[DataConfig]):
             )
         return self._dataset_cache[cache_key]
 
+    def clear_cache(self) -> None:
+        """Clear the dataset cache to free up memory."""
+        self._dataset_cache.clear()
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
     def build(
         self,
         splits: tuple[Literal["train", "val", "test"], ...] | None = (
