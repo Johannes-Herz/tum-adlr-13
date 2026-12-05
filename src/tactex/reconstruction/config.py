@@ -6,6 +6,7 @@ import torch
 from pydantic import Field, field_serializer, field_validator, model_validator
 
 from tactex.configs import FileConfig, SweepConfig, WandBConfig
+from tactex.configs import ModelConfig as BaseModelConfig
 from tactex.reconstruction.metrics import MetricName
 
 
@@ -24,11 +25,10 @@ class DataConfig(FileConfig):
     in_memory: bool = Field(default=True)
 
 
-class ModelConfig(FileConfig):
+class ModelConfig(BaseModelConfig):
     """Configuration for the model architecture."""
 
     type: Literal["unet", "resunet"] = Field(default="unet")
-    checkpoint_path: Path | None = Field(default=None)
     in_channels: int = Field(default=3, gt=0)
     out_channels: int = Field(default=1, gt=0)
     widths: list[int] | None = Field(default=None, min_length=1)
