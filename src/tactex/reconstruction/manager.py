@@ -11,7 +11,7 @@ from torchmetrics import MetricCollection, MetricTracker
 
 import wandb
 from tactex.configs import FileConfig
-from tactex.reconstruction.callbacks import Checkpointer, WandBRun
+from tactex.reconstruction.callbacks import Checkpointer, EarlyStopping, WandBRun
 from tactex.reconstruction.config import (
     DataConfig,
     LossConfig,
@@ -283,6 +283,14 @@ class TrainManager:
                     metric="val/iou_occ",
                     mode="max",
                     save_to_wandb=self.config.wandb is not None,
+                )
+            )
+        if self.config.early_stopping_patience is not None:
+            callbacks.append(
+                EarlyStopping(
+                    patience=self.config.early_stopping_patience,
+                    metric=self.config.early_stopping_metric,
+                    mode=self.config.early_stopping_mode,
                 )
             )
         return callbacks

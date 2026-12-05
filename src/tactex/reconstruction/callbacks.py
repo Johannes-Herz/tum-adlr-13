@@ -188,3 +188,54 @@ class Checkpointer(TrainingCallback):
                 self._save_wandb_artifact(self.save_dir / "best.pt", alias="best")
             if (self.save_dir / "latest.pt").exists():
                 self._save_wandb_artifact(self.save_dir / "latest.pt", alias="latest")
+
+
+class EarlyStopping(TrainingCallback):
+    """Callback for early stopping based on a monitored metric."""
+
+    def __init__(
+        self,
+        patience: int,
+        metric: str,
+        mode: Literal["min", "max"],
+    ) -> None:
+        self.patience: int = patience
+        self.metric: str = metric
+        self.mode: Literal["min", "max"] = mode
+        self.best_metric: float | None = None
+        self.epochs_without_improvement: int = 0
+
+    def _is_better(self, new_metric: float, best_metric: float) -> bool:
+        if self.mode == "min":
+            return new_metric < best_metric
+        elif self.mode == "max":
+            return new_metric > best_metric
+
+    def on_epoch_end(
+        self,
+        epoch: int,
+        metrics: dict[str, float],
+        model: nn.Module,
+        optimizer: optim.Optimizer,
+        lr_scheduler: optim.lr_scheduler.LRScheduler | None,
+    ) -> None:
+        if self.metric in metrics:
+            new_metric: float = metrics[self.metric]
+            if self.best_metric is None or self._is_better(
+                new_metric, self.best_metric
+            ):
+                self.best_metric = new_metric
+                self.epochs_without_improvement = 0
+            else:
+                self.epochs_without_improvement += 1
+
+    def on_training_end(
+        self,
+        model: nn.Module,
+        optimizer: optim.Optimizer,
+        lr_scheduler: optim.lr_scheduler.LRScheduler | None,
+    ) -> None:
+        pass
+
+    def should_stop(self) -> bool:
+        return self.epochs_without_improvement >= self.patience
