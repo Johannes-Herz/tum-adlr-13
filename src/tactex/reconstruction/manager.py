@@ -10,7 +10,7 @@ from torchmetrics import MetricCollection, MetricTracker
 
 import wandb
 from tactex.manager import ModuleManager
-from tactex.reconstruction.callbacks import Checkpointer, WandBRun
+from tactex.reconstruction.callbacks import Checkpointer, EarlyStopping, WandBRun
 from tactex.reconstruction.config import (
     DataConfig,
     LossConfig,
@@ -187,6 +187,13 @@ class DataManager(ModuleManager[DataConfig]):
             )
         return self._dataset_cache[cache_key]
 
+    def clear_cache(self) -> None:
+        """Clear the dataset cache to free up memory."""
+        self._dataset_cache.clear()
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
     def build(
         self,
         splits: tuple[Literal["train", "val", "test"], ...] | None = (
@@ -259,6 +266,14 @@ class TrainManager:
                     metric="val/iou_occ",
                     mode="max",
                     save_to_wandb=self.config.wandb is not None,
+                )
+            )
+        if self.config.early_stopping_patience is not None:
+            callbacks.append(
+                EarlyStopping(
+                    patience=self.config.early_stopping_patience,
+                    metric=self.config.early_stopping_metric,
+                    mode=self.config.early_stopping_mode,
                 )
             )
         return callbacks

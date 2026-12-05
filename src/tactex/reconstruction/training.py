@@ -7,7 +7,7 @@ from torch.utils.data import DataLoader
 from torchmetrics import MetricTracker
 from tqdm.auto import tqdm
 
-from tactex.reconstruction.callbacks import TrainingCallback
+from tactex.reconstruction.callbacks import EarlyStopping, TrainingCallback
 from tactex.reconstruction.evaluation import evaluate
 from tactex.timings import timed
 
@@ -141,6 +141,11 @@ def train(
                             optimizer=optimizer,
                             lr_scheduler=lr_scheduler,
                         )
+                if any(
+                    isinstance(cb, EarlyStopping) and cb.should_stop()
+                    for cb in callbacks
+                ):
+                    break
 
         if callbacks is not None:
             with timed("train.callbacks"):
