@@ -1,3 +1,5 @@
+import math
+
 import torch
 from jaxtyping import Float
 from torch import Tensor
@@ -62,3 +64,40 @@ def calc_value_func_loss(
         The mean value loss.
     """
     return vf_coeff * torch.mean((minibatch_returns - values) ** 2)
+
+
+def calc_von_mises_entropy(dist: Independent) -> Float[Tensor, ""]:
+    """
+    Calculate the entropy of a Von Mises distribution.
+
+    Args:
+        dist: The action distribution from the actor network.
+
+    Returns:
+        The joint mean entropy of the Von Mises distribution.
+    """
+    kappa = dist.base_dist.concentration
+    i0e = torch.special.i0e(kappa)
+    i1e = torch.special.i1e(kappa)
+
+    entropy = math.log(2 * math.pi) + torch.log(i0e) + kappa * (1 - i1e / i0e)
+
+    joint_entropy = torch.sum(entropy, dim=-1)  # Sum over the two angles
+    return joint_entropy.mean()
+
+
+def calc_entropy_bonus(
+    dist: Independent, entropy_coeff: float = 0.01
+) -> Float[Tensor, ""]:
+    """
+    Calculate the entropy bonus for the policy.
+
+    Args:
+        dist: The action distribution for the current policy.
+        entropy_coeff: Coefficient for entropy bonus in total loss.
+    Returns:
+        The mean entropy bonus.
+    """
+
+    ### For VonMises distribution, entropy() is not implemented in PyTorch ###
+    return calc_von_mises_entropy(dist) * entropy_coeff
