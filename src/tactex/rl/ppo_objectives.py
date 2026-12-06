@@ -43,3 +43,22 @@ def calc_clipped_surrogated_objective(
     )
 
     return torch.minimum(unclipped_objective, clipped_objective).mean()
+
+
+def calc_value_func_loss(
+    values: Float[Tensor, " minibatch_size"],
+    minibatch_returns: Float[Tensor, " minibatch_size"],
+    vf_coeff: float = 0.2,
+) -> Float[Tensor, ""]:
+    """
+    Calculate the MSE value loss for the critic network.
+
+    Args:
+        values: Values predicted by the updated critic network.
+        minibatch_returns: Target of critic update (is `advantages + values` of old critic).
+        vf_coeff: Coefficient for value loss in total loss.
+
+    Returns:
+        The mean value loss.
+    """
+    return vf_coeff * torch.mean((minibatch_returns - values) ** 2)
