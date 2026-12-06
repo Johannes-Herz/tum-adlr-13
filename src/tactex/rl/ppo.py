@@ -9,17 +9,19 @@ from tactex.rl.networks import ActorNetwork, CriticNetwork
 class PPOAgent:
     def __init__(
         self,
-        in_channels: int = 3,
-        batch_size: int = 64,
+        actor: ActorNetwork,
+        critic: CriticNetwork,
+        buffer: RolloutBuffer,
         learning_rate: float = 1e-4,
         device: str = "cpu",
     ):
 
         self.device = torch.device(device)
+        self.learning_rate = learning_rate
 
-        self.actor = ActorNetwork(in_channels=in_channels)
-        self.critic = CriticNetwork(in_channels=in_channels)
-        self.buffer = RolloutBuffer(batch_size=batch_size)
+        self.actor = actor.to(self.device)
+        self.critic = critic.to(self.device)
+        self.buffer = buffer
 
         self.optimizer_actor = torch.optim.Adam(
             self.actor.parameters(), lr=learning_rate
@@ -27,6 +29,8 @@ class PPOAgent:
         self.optimizer_critic = torch.optim.Adam(
             self.critic.parameters(), lr=learning_rate
         )
+
+        self.step = 0
 
     @torch.no_grad()
     def choose_action(self, observation: torch.Tensor):
