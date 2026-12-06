@@ -16,12 +16,10 @@ class PPOAgent:
         critic: CriticNetwork,
         buffer: RolloutBuffer,
         envs: VectorEnv,
-        learning_rate: float = 1e-4,
         device: str = "cpu",
     ):
 
         self.device = torch.device(device)
-        self.learning_rate = learning_rate
 
         self.actor = actor.to(self.device)
         self.critic = critic.to(self.device)
