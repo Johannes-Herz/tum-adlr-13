@@ -1,3 +1,5 @@
+import math
+
 import torch
 
 from tactex.rl.buffer import RolloutBuffer
@@ -25,3 +27,20 @@ class PPOAgent:
         self.optimizer_critic = torch.optim.Adam(
             self.critic.parameters(), lr=learning_rate
         )
+
+    @torch.no_grad()
+    def choose_action(self, observation: torch.Tensor):
+
+        observation = observation.to(self.device)
+        observation = observation.unsqueeze[0]
+
+        angle_distribution = self.actor(observation)
+        angles = angle_distribution.sample()
+        # Map from -pi, pi to 0, 2*pi
+        action = angles + math.pi
+
+        log_prob = angle_distribution.log_prob(action)
+
+        value = self.critic(observation)
+
+        return (action.squeeze(0), log_prob.squeeze(0), value.squeeze(0))
