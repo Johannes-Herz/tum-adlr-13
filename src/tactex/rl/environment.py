@@ -2,6 +2,7 @@ from collections.abc import Callable
 
 import gymnasium as gym
 import numpy as np
+from gymansium.vector.utils import batch_space
 from gymnasium import spaces
 
 from tactex.sensing.raycasting import cast, rays_from_angles, traverse
@@ -22,6 +23,26 @@ class BatchedGridEnv(gym.vector.VectorEnv):
     ):
         super().__init__()
         self.num_envs = num_envs
+        self.grids = grids
+        self.grid_size = grids.shape[1]
+        self.max_rays = max_rays
+        self.reconstruction = reconstruction
+        self.reward_scale = reward_scale
+
+        # Two angles between 0 and 2pi
+        self.single_action_space = spaces.Box(
+            low=0.0, high=2 * np.pi, shape=(2,), dtype=np.float32
+        )
+        self.action_space = batch_space(self.single_action_space, n=num_envs)
+
+        # Channel for free space, contact points, reconstruction
+        self.single_observation_space = spaces.Box(
+            low=0.0,
+            high=1.0,
+            shape=(3, self.grid_size, self.grid_size),
+            dtype=np.float32,
+        )
+        self.observation_space = batch_space(self.single_observation_space, n=num_envs)
 
 
 class GridEnv(gym.Env):
