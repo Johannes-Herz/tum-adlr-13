@@ -28,13 +28,6 @@ class PPOAgent:
         self.buffer = buffer
         self.envs = envs
 
-        self.optimizer_actor = torch.optim.Adam(
-            self.actor.parameters(), lr=learning_rate
-        )
-        self.optimizer_critic = torch.optim.Adam(
-            self.critic.parameters(), lr=learning_rate
-        )
-
         self.step = 0
 
         observations, _ = self.envs.reset()
