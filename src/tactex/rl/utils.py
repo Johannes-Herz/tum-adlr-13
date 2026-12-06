@@ -3,20 +3,19 @@ from jaxtyping import Bool, Float
 from torch import Tensor
 
 
-@torch.inference_mode()
+@torch.no_grad()
 def compute_advantages(
-    next_value: Float[Tensor, "num_envs"],
-    rewards: Float[Tensor, "buffer_size num_envs"],
-    values: Float[Tensor, "buffer_size num_envs"],
-    terminated: Bool[Tensor, "buffer_size num_envs"],
+    next_value: Float[Tensor, " num_envs"],
+    rewards: Float[Tensor, " buffer_size num_envs"],
+    values: Float[Tensor, " buffer_size num_envs"],
+    terminated: Bool[Tensor, " buffer_size num_envs"],
     gamma: float = 0.99,
     gae_lambda: float = 0.95,
-) -> Float[Tensor, "buffer_size num_envs"]:
+) -> Float[Tensor, " buffer_size num_envs"]:
     """Compute advantages and returns using Generalized Advantage Estimation (GAE).
 
     Args:
         next_value: The value of the next state.
-        next_terminated: A boolean tensor indicating if the next state is terminated.
         rewards: The rewards for each step.
         values: The values for each step.
         terminated: A boolean tensor indicating if current step terminates the episode.
@@ -34,7 +33,7 @@ def compute_advantages(
     # Tensor of V(s_t+1) for t=0,...,T-1 for entire batch
     next_values = torch.cat([values[1:], next_value.unsqueeze(0)], dim=0)
 
-    # 1 - next_terminated is 1 if the next state is not terminal, 0 if it is terminal
+    # 1 - terminated is 1 if the current state is not terminal, 0 if it is terminal
     # deltas is the 1-step TD error for each step in the batch
     deltas = rewards + (1.0 - terminated) * gamma * next_values - values
 
