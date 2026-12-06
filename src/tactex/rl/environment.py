@@ -7,6 +7,22 @@ from gymnasium import spaces
 from tactex.sensing.raycasting import cast, rays_from_angles, traverse
 from tactex.typing import OccupancyGrid2D
 
+### ENVIRONMENT IS NOT BATCHED YET ###
+
+
+### Batch Env not implemented yet. Placeholder ###
+class BatchedGridEnv(gym.vector.VectorEnv):
+    def __init__(
+        self,
+        num_envs: int,
+        grids: OccupancyGrid2D,
+        max_rays: int = 20,
+        reconstruction: Callable | None = None,
+        reward_scale: float = 100,
+    ):
+        super().__init__()
+        self.num_envs = num_envs
+
 
 class GridEnv(gym.Env):
     def __init__(
