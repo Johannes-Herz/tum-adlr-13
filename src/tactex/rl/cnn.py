@@ -41,10 +41,12 @@ class CNN(BaseFeaturesExtractor):
             n_flatten = self.cnn(sample).shape[1]
 
         self.linear = nn.Sequential(
-            nn.Linear(n_flatten, features_dim),
+            nn.Linear(n_flatten + 1, features_dim),
             nn.ReLU(),
         )
 
     def forward(self, observations: Observation) -> torch.Tensor:
         x = torch.cat([observations[k] for k in self.keys], dim=1)
-        return self.linear(self.cnn(x))
+        x = self.cnn(x)
+        x = torch.cat([x, observations["progress"]], dim=1)
+        return self.linear(x)
