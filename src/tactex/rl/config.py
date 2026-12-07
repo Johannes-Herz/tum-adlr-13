@@ -83,7 +83,7 @@ class PolicyConfig(FileConfig):
         "model",
         "sb3",
     ] = Field(default="radial.vandercorput")
-    determinitic: bool = Field(default=False)
+    deterministic: bool = Field(default=False)
     model: PolicyModelConfig | None = Field(default=None)
 
     @model_validator(mode="after")
