@@ -96,8 +96,15 @@ class PolicyManager(ModuleManager[PolicyConfig]):
             if model_cls is None:
                 raise ValueError(f"Unknown model type: {cfg.model.type}")
 
+            kwargs: dict[str, Any] = self._extract_kwargs(model_cls, cfg.model)
+            params: dict[str, inspect.Parameter] = inspect.signature(
+                model_cls.__init__
+            ).parameters
+            if "action_dim" in params and "action_dim" not in kwargs:
+                kwargs["action_dim"] = action_mapper.dim
+
             factory: Callable[..., torch.nn.Module] = model_cls.__init__
-            model: torch.nn.Module = factory(**self._extract_kwargs(factory, cfg.model))
+            model: torch.nn.Module = factory(**kwargs)
             return ModelPolicy(action_mapper=action_mapper, model=model)
 
         raise ValueError(f"Unknown policy type: {cfg.type}")
@@ -401,7 +408,7 @@ class TrainManager:
             sync_tensorboard=True,
         )
 
-    def train(self) -> None:
+    def train(self) -> BaseAlgorithm:
         ctx: Any = (
             nullcontext(None) if self.config.wandb is None else self._with_wandb()
         )
@@ -435,7 +442,7 @@ class TrainManager:
                 pass  # policy.model.to(self.config.device) # Only for custom training functions!
 
             if self.config.algorithm.sb3:
-                algorithm.learn(
+                return algorithm.learn(
                     total_timesteps=self.config.total_timesteps,
                     progress_bar=True,
                     callback=callbacks,
