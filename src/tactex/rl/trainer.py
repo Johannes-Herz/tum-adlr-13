@@ -22,6 +22,7 @@ from tactex.rl.ppo_objectives import (
     calc_value_func_loss,
 )
 from tactex.rl.training import create_optimizer
+from tactex.settings import get_settings
 
 
 def make_reconstruction_callback(
@@ -177,6 +178,9 @@ class PPOTrainer:
         """Collect a rollout and update the policy once per training iteration."""
         run_context = nullcontext()
         if self.args.use_wandb:
+            wandb_key = get_settings().wandb_key
+            if wandb_key is not None:
+                wandb.login(key=wandb_key.get_secret_value())
             run_context = wandb.init(
                 project=self.args.wandb_project,
                 entity=self.args.wandb_entity,
