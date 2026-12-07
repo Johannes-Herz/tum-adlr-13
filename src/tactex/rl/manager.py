@@ -308,6 +308,7 @@ class TrainManager:
                         best_model_save_path=checkpointer_save_dir,
                         log_path=checkpointer_save_dir,
                         eval_freq=self.config.ckpt_every,
+                        verbose=0,
                     )
                 )
         if self.config.algorithm.sb3 and self.config.wandb is not None:
