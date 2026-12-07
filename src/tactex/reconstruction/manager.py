@@ -8,9 +8,9 @@ from typing import Any, ClassVar, Literal
 
 import numpy as np
 import torch
-import wandb
 from torchmetrics import MetricCollection, MetricTracker
 
+import wandb
 from tactex.configs.file import FileConfig
 from tactex.manager import ModuleManager
 from tactex.reconstruction.callbacks import Checkpointer, EarlyStopping, WandBRun
@@ -42,8 +42,13 @@ class ModelManager(ModuleManager[ModelConfig]):
         cfg: ModelConfig = self._resolve_config(config)
         checkpoint: dict | None = None
         if cfg.checkpoint_path is not None:
+            ckpt_path: Path = (
+                cfg.checkpoint_path
+                if cfg.checkpoint_path.is_absolute()
+                else get_settings().models_root / cfg.checkpoint_path
+            )
             checkpoint: dict = torch.load(
-                f=cfg.checkpoint_path, map_location="cpu", weights_only=False
+                f=ckpt_path, map_location="cpu", weights_only=False
             )
             cfg = ModelConfig.model_validate(checkpoint["model_config"])
 

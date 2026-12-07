@@ -218,11 +218,20 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
 
         algorithm: BaseAlgorithm = None
         if cfg.sb3:
-            if cfg.checkpoint_path is not None and cfg.checkpoint_path.exists():
+            ckpt_path: Path | None = (
+                None
+                if cfg.checkpoint_path is None
+                else (
+                    cfg.checkpoint_path
+                    if cfg.checkpoint_path.is_absolute()
+                    else get_settings().models_root / cfg.checkpoint_path
+                )
+            )
+            if ckpt_path is not None and ckpt_path.exists():
                 if cfg.type == "ppo":
-                    algorithm = PPO.load(cfg.checkpoint_path, env=env, device=device)
+                    algorithm = PPO.load(ckpt_path, env=env, device=device)
                 elif cfg.type == "sac":
-                    algorithm = SAC.load(cfg.checkpoint_path, env=env, device=device)
+                    algorithm = SAC.load(ckpt_path, env=env, device=device)
             else:
                 if cfg.type == "ppo":
                     algorithm = PPO(
