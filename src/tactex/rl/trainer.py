@@ -91,19 +91,19 @@ class PPOTrainer:
             minibatch_actions=minibatch.actions,
             minibatch_advantages=minibatch.advantages,
             minibatch_log_probs=minibatch.log_probs,
-            clip_eps=0.2,
-            eps=1e-8,
+            clip_eps=self.args.clip_eps,
+            eps=self.args.eps,
         )
 
         value_func_loss = calc_value_func_loss(
             values=values,
             minibatch_returns=minibatch.returns,
-            vf_coeff=0.2,
+            vf_coeff=self.args.vf_coeff,
         )
 
         entropy_bonus = calc_entropy_bonus(
             dist=angle_distribution,
-            entropy_coeff=0.01,
+            entropy_coeff=self.args.entropy_coeff,
         )
 
         total_objective = clipped_surrogate_objective - value_func_loss + entropy_bonus

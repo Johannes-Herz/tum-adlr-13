@@ -29,3 +29,9 @@ class PPOArgs:
 
     initial_lr: float = 1e-4
     end_lr: float = 1e-7
+
+    # Objective coefficients
+    clip_eps: float = 0.2
+    vf_coeff: float = 0.2
+    entropy_coeff: float = 0.01
+    eps: float = 1e-8  # mathematical constant to avoid numerical issues
