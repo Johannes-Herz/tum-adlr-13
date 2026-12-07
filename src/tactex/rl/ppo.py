@@ -5,7 +5,7 @@ from gymnasium.vector import VectorEnv
 from jaxtyping import Float
 from torch import Tensor
 
-from tactex.rl.buffer import RolloutBuffer
+from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
 from tactex.rl.networks import ActorNetwork, CriticNetwork
 
 
@@ -103,9 +103,17 @@ class PPOAgent:
 
         return infos
 
-    @torch.no_grad()
-    def get_next_value(self) -> Float[Tensor, " num_envs"]:
+    def get_minibatches(
+        self, gamma: float, gae_lambda: float
+    ) -> list[RolloutMinibatch]:
         """
-        Get the value for the next observations, for advantage computation. Bootstraped value at the end of rollout.
+        Generate minibatches from the buffer.
         """
-        return self.critic(self.next_observations)
+        with torch.no_grad():
+            next_value = self.critic(self.next_observations)
+
+        minibatches = self.buffer.get_minibatches(
+            next_value=next_value, gamma=gamma, gae_lambda=gae_lambda
+        )
+
+        return minibatches
