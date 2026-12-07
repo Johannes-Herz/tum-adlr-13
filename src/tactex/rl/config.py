@@ -42,7 +42,9 @@ class RewardConfig(FileConfig):
 class ActionConfig(FileConfig):
     """Configuration for an action space."""
 
-    type: Literal["absolute.angle", "relative.angle"] = Field(default="absolute.angle")
+    type: Literal["absolute.angle", "relative.angle", "direction.vector"] = Field(
+        default="absolute.angle"
+    )
 
 
 class DatasetConfig(FileConfig):

@@ -18,6 +18,7 @@ from tactex.reconstruction.manager import ModelManager
 from tactex.rl.actions import (
     AbsoluteAngleActionMapper,
     ActionMapper,
+    DirectionVectorActionMapper,
     RelativeAngleActionMapper,
 )
 from tactex.rl.callbacks import SB3WandBVideoCallback
@@ -159,6 +160,8 @@ class ActionManager(ModuleManager[ActionConfig]):
             return AbsoluteAngleActionMapper(resolution=resolution)
         if cfg.type == "relative.angle":
             return RelativeAngleActionMapper(resolution=resolution)
+        if cfg.type == "direction.vector":
+            return DirectionVectorActionMapper(resolution=resolution)
 
         raise ValueError(f"Unknown action type: {cfg.type}")
 
