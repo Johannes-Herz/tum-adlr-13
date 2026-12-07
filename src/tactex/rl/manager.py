@@ -302,6 +302,9 @@ class TrainManager:
         self, eval_env: TactexEnv | VecEnv, run_id: str | None = None
     ) -> list:
         callbacks: list = []
+        raw_eval_env: TactexEnv = (
+            eval_env if isinstance(eval_env, TactexEnv) else eval_env.venv.env
+        )
         if self.config.ckpt_every > 0:
             base_dir: Path = self.config.ckpt_path or (get_settings().models_root)
             checkpointer_save_dir: Path = (
@@ -316,6 +319,9 @@ class TrainManager:
                     EvalCallback(
                         eval_env=eval_env,
                         best_model_save_path=checkpointer_save_dir,
+                        n_eval_episodes=min(
+                            len(raw_eval_env.dataset), 128
+                        ),  # Limit the number of evaluation episodes to avoid long evaluation times
                         log_path=checkpointer_save_dir,
                         eval_freq=self.config.ckpt_every,
                         verbose=0,
@@ -324,9 +330,7 @@ class TrainManager:
         if self.config.algorithm.sb3 and self.config.wandb is not None:
             callbacks.append(
                 SB3WandBVideoCallback(
-                    eval_env=eval_env
-                    if isinstance(eval_env, TactexEnv)
-                    else eval_env.venv.env,
+                    eval_env=raw_eval_env,
                     every_n_steps=self.config.video_every,
                     deterministic=True,
                 )
