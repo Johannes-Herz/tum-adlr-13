@@ -33,9 +33,9 @@ class PPOTrainer:
         self.envs = BatchedGridEnv(
             num_envs=args.num_envs,
             grids=None,  # Placeholder
-            max_rays=20,
+            max_rays=args.max_episode_steps,
             reconstruction=None,  # Placeholder
-            reward_scale=100,
+            reward_scale=args.reward_scale,
         )
         self.num_envs = self.envs.num_envs
 
@@ -123,7 +123,9 @@ class PPOTrainer:
             - Takes learning rate step
         """
 
-        minibatches = self.agent.get_minibatches(gamma=0.99, gae_lambda=0.95)
+        minibatches = self.agent.get_minibatches(
+            gamma=self.args.gamma, gae_lambda=self.args.gae_lambda
+        )
         for minibatch in minibatches:
             objective = self.compute_ppo_objectives(minibatch)
             objective.backward()

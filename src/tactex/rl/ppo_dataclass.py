@@ -37,3 +37,8 @@ class PPOArgs:
     eps: float = 1e-8  # mathematical constant to avoid numerical issues
 
     max_grad_norm: float = 0.5  # gradient clipping
+
+    gamma: float = 0.99  # discount factor for future rewards
+    gae_lambda: float = 0.95  # GAE lambda parameter
+
+    reward_scale: float = 100.0  # scale rewards to avoid numerical issues
