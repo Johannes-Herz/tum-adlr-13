@@ -1,14 +1,17 @@
 import gc
+import inspect
 import random
+from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 import torch
 from torchmetrics import MetricCollection, MetricTracker
 
 import wandb
+from tactex.configs.file import FileConfig
 from tactex.manager import ModuleManager
 from tactex.reconstruction.callbacks import Checkpointer, EarlyStopping, WandBRun
 from tactex.reconstruction.config import (
@@ -30,6 +33,11 @@ from tactex.settings import TEST_SEED, VAL_SEED, get_settings
 
 
 class ModelManager(ModuleManager[ModelConfig]):
+    MODELS: ClassVar[dict[str, type[torch.nn.Module]]] = {
+        "unet": UNet,
+        "resunet": ResidualUNet,
+    }
+
     def build(self, config: ModelConfig | None = None) -> torch.nn.Module:
         cfg: ModelConfig = self._resolve_config(config)
         checkpoint: dict | None = None
@@ -38,57 +46,31 @@ class ModelManager(ModuleManager[ModelConfig]):
                 f=cfg.checkpoint_path, map_location="cpu", weights_only=False
             )
             cfg = ModelConfig.model_validate(checkpoint["model_config"])
-        if cfg.type == "unet":
-            if cfg.widths is not None:
-                model: UNet = UNet(
-                    in_channels=cfg.in_channels,
-                    out_channels=cfg.out_channels,
-                    widths=cfg.widths,
-                    kernel_size=cfg.kernel_size,
-                )
-            elif cfg.depth is not None and cfg.base_width is not None:
-                model: UNet = UNet.from_depth(
-                    in_channels=cfg.in_channels,
-                    out_channels=cfg.out_channels,
-                    depth=cfg.depth,
-                    base_width=cfg.base_width,
-                    max_width=cfg.max_width,
-                    kernel_size=cfg.kernel_size,
-                )
-            else:
-                raise ValueError(
-                    "Either 'widths' or both 'depth' and 'base_width' must be specified in the model configuration to construct a U-Net."
-                )
-            if checkpoint is not None:
-                model.load_state_dict(checkpoint["model_state_dict"])
-            return model
-        if cfg.type == "resunet":
-            if cfg.widths is not None:
-                model: ResidualUNet = ResidualUNet(
-                    in_channels=cfg.in_channels,
-                    out_channels=cfg.out_channels,
-                    widths=cfg.widths,
-                    kernel_size=cfg.kernel_size,
-                    n_blocks=cfg.n_blocks,
-                )
-            elif cfg.depth is not None and cfg.base_width is not None:
-                model: ResidualUNet = ResidualUNet.from_depth(
-                    in_channels=cfg.in_channels,
-                    out_channels=cfg.out_channels,
-                    depth=cfg.depth,
-                    base_width=cfg.base_width,
-                    max_width=cfg.max_width,
-                    kernel_size=cfg.kernel_size,
-                    n_blocks=cfg.n_blocks,
-                )
-            else:
-                raise ValueError(
-                    "Either 'widths' or both 'depth' and 'base_width' must be specified in the model configuration to construct a Residual U-Net."
-                )
-            if checkpoint is not None:
-                model.load_state_dict(checkpoint["model_state_dict"])
-            return model
-        raise ValueError(f"Unsupported model type: {cfg.type}")
+
+        model_cls: type[torch.nn.Module] = self.MODELS.get(cfg.type)
+        if model_cls is None:
+            raise ValueError(f"Unsupported model type: {cfg.type}")
+
+        factory: Callable[..., torch.nn.Module] = (
+            model_cls if cfg.widths is not None else model_cls.from_depth
+        )
+        model: torch.nn.Module = factory(**self._extract_kwargs(factory, cfg))
+
+        if checkpoint is not None:
+            model.load_state_dict(checkpoint["model_state_dict"])
+        return model
+
+    @staticmethod
+    def _extract_kwargs(
+        fn: Callable, cfg: FileConfig, exclude: set[str] | None = None
+    ) -> dict[str, Any]:
+        exclude = exclude or set()
+        params = inspect.signature(fn.__init__).parameters
+        return {
+            k: v
+            for k, v in cfg.model_dump().items()
+            if k in params and k not in exclude
+        }
 
 
 class OptimizerManager(ModuleManager[OptimizerConfig]):
