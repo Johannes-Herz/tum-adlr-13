@@ -238,10 +238,18 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
                 )
             )
             if ckpt_path is not None and ckpt_path.exists():
+                custom_objects: dict[str, Any] = {
+                    "learning_rate": cfg.learning_rate,
+                    "lr_schedule": lambda _: cfg.learning_rate,
+                }
                 if cfg.type == "ppo":
-                    algorithm = PPO.load(ckpt_path, env=env, device=device)
+                    algorithm = PPO.load(
+                        ckpt_path, env=env, device=device, custom_objects=custom_objects
+                    )
                 elif cfg.type == "sac":
-                    algorithm = SAC.load(ckpt_path, env=env, device=device)
+                    algorithm = SAC.load(
+                        ckpt_path, env=env, device=device, custom_objects=custom_objects
+                    )
             else:
                 if cfg.type == "ppo":
                     algorithm = PPO(
