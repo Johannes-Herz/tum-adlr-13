@@ -2,8 +2,8 @@ from collections.abc import Callable
 
 import gymnasium as gym
 import numpy as np
-from gymansium.vector.utils import batch_space
 from gymnasium import spaces
+from gymnasium.vector.utils import batch_space
 
 from tactex.sensing.raycasting import cast, rays_from_angles, traverse
 from tactex.typing import OccupancyGrid2D
@@ -22,6 +22,10 @@ class BatchedGridEnv(gym.vector.VectorEnv):
         reward_scale: float = 100,
     ):
         super().__init__()
+
+        if not callable(reconstruction):
+            raise TypeError("`reconstrucion` must be callable")
+
         self.num_envs = num_envs
         self.grids = grids
         self.grid_size = grids.shape[1]
@@ -43,6 +47,131 @@ class BatchedGridEnv(gym.vector.VectorEnv):
             dtype=np.float32,
         )
         self.observation_space = batch_space(self.single_observation_space, n=num_envs)
+
+        shape = (num_envs, self.grid_size, self.grid_size)
+        self.gt_grid = np.zeros(shape, dtype=bool)
+        self.contacts = np.zeros(shape, dtype=bool)
+        self.free_space = np.zeros(shape, dtype=bool)
+        self.prediction = np.zeros(shape, dtype=np.float32)
+        self.num_rays = np.zeros(num_envs, dtype=np.int64)
+        self.error = np.zeros(num_envs, dtype=np.float32)
+        self.iou = np.zeros(num_envs, dtype=np.float32)
+        self._ready = False
+
+    def _get_obs(self) -> np.ndarray:
+        return np.stack((self.free_space, self.contacts, self.prediction), axis=1)
+
+    def _get_info(self) -> dict:
+        # general useful information to return in reset() and step()
+        # maybe add things like iou, observed cells (both free and contact)
+        return {
+            "num_rays": self.num_rays,
+            "reconstruction_error": self.error,
+            "iou": self.iou,
+        }
+
+    def _reconstruct(self, env_index: int) -> None:
+        # For batched env, we need to reconstruct for each environment separately
+        # use env_index
+
+        # Unet has 3 channels: occupied, free, unknown
+        known = np.logical_or(self.contacts[env_index], self.free_space[env_index])
+        unknown = np.logical_not(known)
+
+        grid_info = np.stack(
+            (self.contacts[env_index], self.free_space[env_index], unknown), axis=1
+        ).astype(np.float32)
+
+        prediction = np.array(self.reconstruction(grid_info), dtype=np.float32)
+        target = self.gt_grid[env_index]
+
+        if prediction.shape != target.shape:
+            raise ValueError(f"Expected reconstruction shape {target.shape}.")
+        if not np.all((prediction >= 0.0) & (prediction <= 1.0)):
+            raise ValueError("Reconstruction must contain probabilities in [0, 1].")
+
+        self.prediction[env_index] = prediction
+        self.error[env_index] = ((prediction - target) ** 2).mean(axis=(1, 2))
+
+        predicted = prediction >= 0.6  # threshold
+        intersection = np.count_nonzero(predicted & target, axis=(1, 2))
+        union = np.count_nonzero(predicted | target, axis=(1, 2))
+        self.iou[env_index] = np.divide(
+            intersection,
+            union,
+            out=np.ones_like(union, dtype=np.float32),
+            where=union > 0,
+        )
+
+        ####### some placeholder for reconstruction = None
+
+    def _reset_env_index(self, env_index: np.array) -> None:
+        index = self.np_random.integers(len(self.grids), size=len(env_index))
+        # ground truth
+        self.gt_grid[env_index] = self.grids[index].astype(bool)
+
+        self.gt_grid[env_index] = self.grids[index]
+        self.contacts[env_index] = False
+        self.free_space[env_index] = False
+        self.num_rays[env_index] = 0
+        self._reconstruct(env_index)
+
+    def reset(self, seed=None, options=None):  # Gymnasium expects options for reset
+        super().reset(seed=seed)
+        self._reset_env_index(np.arange(self.num_envs))
+        self._ready = True
+        return self._get_obs(), self._get_info()
+
+    def step(self, actions: np.ndarray):
+        if not self._ready:
+            raise RuntimeError("Environment must be reset before stepping.")
+
+        actions = np.asarray(actions, dtype=np.float32)
+        if not self.action_space.contains(actions):
+            raise ValueError("Invalid action.")
+
+        rays = rays_from_angles(actions[:, None, :], self.grid_size)
+        traversals = traverse(rays, self.grid_size)
+        measurements = cast(
+            self.gt_grid,
+            traversals,
+            np.ones((self.num_envs, 1), dtype=np.int64),
+        )
+        self.contacts |= measurements[:, 0]
+        self.free_space |= measurements[:, 1]
+        self.num_rays += 1
+
+        old_error = self.error.copy()
+        self._reconstruct(slice(None))
+        reward = self.reward_scale * (old_error - self.error)
+        terminated = self.num_rays >= self.max_rays
+        truncated = np.zeros(self.num_envs, dtype=bool)
+
+        # Oreserve last observations
+        finished = np.flatnonzero(terminated)
+        final = {}
+        if finished.size:
+            final_obs = self._get_obs()
+            final_info = self._get_info()
+            for i in finished:
+                final = self._add_info(
+                    final,
+                    {
+                        "final_observation": final_obs[i],
+                        "final_info": {
+                            key: value[i] for key, value in final_info.items()
+                        },
+                    },
+                    i,
+                )
+            self._reset_env_index(finished)
+        return (
+            self._get_obs(),
+            reward.astype(np.float32),
+            terminated,
+            truncated,
+            self._get_info() | final,
+        )
 
 
 class GridEnv(gym.Env):
@@ -99,7 +228,7 @@ class GridEnv(gym.Env):
         self.free_space |= free
 
     def _reconstruct(self):
-        # Unet has 3 channels, occupied, free, unknown
+        # Unet has 3 channels: occupied, free, unknown
         known = np.logical_or(self.contacts, self.free_space)
         unknown = np.logical_not(known)
 
