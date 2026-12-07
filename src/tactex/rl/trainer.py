@@ -1,13 +1,16 @@
 import time
 from contextlib import nullcontext
 from dataclasses import asdict
+from pathlib import Path
 
+import numpy as np
 import torch
 from jaxtyping import Float
 from torch import Tensor, nn
 from tqdm import tqdm
 
 import wandb
+from tactex.reconstruction.unet import UNet
 from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
 from tactex.rl.environment import BatchedGridEnv
 from tactex.rl.networks import ActorNetwork, CriticNetwork
@@ -21,6 +24,29 @@ from tactex.rl.ppo_objectives import (
 from tactex.rl.training import create_optimizer
 
 
+def make_reconstruction_callback(
+    checkpoint_path: Path,
+    device: torch.device,
+):
+    # best.pt / latest.pt aus dem U-Net-Training enthält die Architektur
+    # und die trainierten Gewichte.
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    unet = UNet(**checkpoint["model_config"])
+    unet.load_state_dict(checkpoint["model_state_dict"])
+    unet.to(device).eval()
+
+    @torch.inference_mode()
+    def predict_occupancy(evidence: np.ndarray) -> np.ndarray:
+        # evidence: (B, 3, H, W), Kanäle [occupied, free, unknown]
+        x = torch.as_tensor(evidence, dtype=torch.float32, device=device)
+        logits = unet(x)  # (B, 1, H, W)
+
+        # Batch-Achse behalten, den einzelnen Ausgabekanal entfernen.
+        return logits[:, 0].sigmoid().cpu().numpy()  # (B, H, W)
+
+    return predict_occupancy
+
+
 class PPOTrainer:
     def __init__(self, args: PPOArgs):
         self.args = args
@@ -30,11 +56,20 @@ class PPOTrainer:
 
         self.device = torch.device(args.device)
 
+        grids = np.load(
+            Path(args.grids_path).expanduser(),
+            mmap_mode="r",
+        )
+        reconstruction_callback = make_reconstruction_callback(
+            checkpoint_path=Path(args.unet_checkpoint_path).expanduser(),
+            device=self.device,
+        )
+
         self.envs = BatchedGridEnv(
             num_envs=args.num_envs,
-            grids=None,  # Placeholder
+            grids=grids,  # Placeholder
             max_rays=args.max_episode_steps,
-            reconstruction=None,  # Placeholder
+            reconstruction=reconstruction_callback,
             reward_scale=args.reward_scale,
         )
         self.num_envs = self.envs.num_envs
@@ -172,7 +207,7 @@ class PPOTrainer:
                 env_steps = self.agent.step
                 elapsed_time = time.perf_counter() - start_time
                 steps_per_second = (env_steps - start_step) / elapsed_time
-                learning_rate = self.lr_scheduler.param_groups[0]["lr"]
+                learning_rate = self.lr_scheduler.get_last_lr()[0]
 
                 progress_bar.set_postfix(
                     steps=env_steps,

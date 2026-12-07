@@ -42,3 +42,8 @@ class PPOArgs:
     gae_lambda: float = 0.95  # GAE lambda parameter
 
     reward_scale: float = 100.0  # scale rewards to avoid numerical issues
+
+    grids_path: str = (
+        "~/datasets/full_grid/shapenet/03797390/res064/v001/occupancy_grid.npy"
+    )
+    unet_checkpoint_path: str = "models/shapenet/03797390_04225987/res064/v001/best.pt"  # path to the pretrained UNet checkpoint
