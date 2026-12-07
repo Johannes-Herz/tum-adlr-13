@@ -27,7 +27,9 @@ class SB3WandBVideoCallback(BaseCallback):
         if self.n_calls % self.every_n_steps != 0:
             return True
 
-        obs, _ = self.eval_env.reset()
+        obs, _ = self.eval_env.reset(
+            indices=np.zeros(self.eval_env.num_envs, dtype=int)
+        )
         frames: list[np.ndarray] = []
         done: bool = False
         while not done:

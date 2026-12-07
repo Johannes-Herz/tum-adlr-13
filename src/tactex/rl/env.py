@@ -98,14 +98,21 @@ class TactexEnv(gym.vector.VectorEnv):
             self._info(),
         )
 
-    def reset(self, **kwargs) -> tuple[Any, dict]:
-        super().reset(**kwargs)
+    def reset(
+        self,
+        *,
+        seed: int | None = None,
+        options: dict | None = None,
+        indices: np.ndarray | None = None,
+    ) -> tuple[Any, dict]:
+        super().reset(seed=seed, options=options)
 
-        indices: np.ndarray = np.random.choice(
-            len(self.dataset),
-            size=self.num_envs,
-            replace=len(self.dataset) < self.num_envs,
-        )
+        if indices is None:
+            indices: np.ndarray = self.np_random.choice(
+                len(self.dataset),
+                size=self.num_envs,
+                replace=len(self.dataset) < self.num_envs,
+            )
         occupancy_grids: np.ndarray = self.dataset[indices].astype(np.bool)
         _zeros: np.ndarray = np.zeros_like(occupancy_grids)
         _ones: np.ndarray = np.ones_like(occupancy_grids)
