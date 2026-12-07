@@ -35,3 +35,5 @@ class PPOArgs:
     vf_coeff: float = 0.2
     entropy_coeff: float = 0.01
     eps: float = 1e-8  # mathematical constant to avoid numerical issues
+
+    max_grad_norm: float = 0.5  # gradient clipping

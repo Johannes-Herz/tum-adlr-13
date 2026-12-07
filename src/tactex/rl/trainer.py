@@ -2,7 +2,7 @@ import time
 
 import torch
 from jaxtyping import Float
-from torch import Tensor
+from torch import Tensor, nn
 
 from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
 from tactex.rl.environment import BatchedGridEnv
@@ -120,3 +120,14 @@ class PPOTrainer:
         """
 
         minibatches = self.agent.get_minibatches(gamma=0.99, gae_lambda=0.95)
+        for minibatch in minibatches:
+            objective = self.compute_ppo_objectives(minibatch)
+            objective.backward()
+            nn.utils.clip_grad_norm_(
+                list(self.agent.actor.parameters())
+                + list(self.agent.critic.parameters()),
+                max_norm=self.args.max_grad_norm,
+            )
+            self.optimizer.step()
+            self.optimizer.zero_grad()
+        self.lr_scheduler.step()
