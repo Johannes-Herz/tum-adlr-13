@@ -10,6 +10,7 @@ class Observation(TypedDict):
     traversal_grids: np.ndarray
     predictions: np.ndarray
     uncertainties: np.ndarray
+    progress: np.ndarray
 
 
 class ObservationMapper:
@@ -38,6 +39,12 @@ class ObservationMapper:
                     shape=(1, self.resolution, self.resolution),
                     dtype=np.float32,
                 ),
+                "progress": gym.spaces.Box(
+                    low=0.0,
+                    high=1.0,
+                    shape=(1,),
+                    dtype=np.float32,
+                ),
             }
         )
 
@@ -48,4 +55,9 @@ class ObservationMapper:
             "uncertainties": (
                 4.0 * state.predictions * (1.0 - state.predictions)
             ).astype(np.float32),
+            "progress": np.full(
+                (state.batch_size, 1),
+                state.step / state.max_steps,
+                dtype=np.float32,
+            ),
         }
