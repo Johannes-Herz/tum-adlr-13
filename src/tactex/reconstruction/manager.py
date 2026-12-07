@@ -8,9 +8,9 @@ from typing import Any, ClassVar, Literal
 
 import numpy as np
 import torch
+import wandb
 from torchmetrics import MetricCollection, MetricTracker
 
-import wandb
 from tactex.configs.file import FileConfig
 from tactex.manager import ModuleManager
 from tactex.reconstruction.callbacks import Checkpointer, EarlyStopping, WandBRun
