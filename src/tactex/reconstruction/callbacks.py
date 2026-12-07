@@ -7,6 +7,7 @@ import wandb
 from torch import nn, optim
 
 from tactex.configs import FileConfig
+from tactex.settings import get_settings
 
 
 class TrainingConfig(FileConfig):
@@ -42,7 +43,6 @@ class WandBRun(TrainingCallback):
         project: str | None = None,
         id: str | None = None,
         name: str | None = None,
-        dir: Path | None = None,
         config: dict | None = None,
         resume: Literal["allow", "must", "never"] | None = "allow",
         sync_tensorboard: bool = False,
@@ -58,7 +58,7 @@ class WandBRun(TrainingCallback):
             project=project,
             id=id,
             name=name,
-            dir=dir,
+            dir=str(get_settings().data_root / "wandb"),
             resume=resume,
             config=config,
             sync_tensorboard=sync_tensorboard,
