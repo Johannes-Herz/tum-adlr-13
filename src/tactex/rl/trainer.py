@@ -1,9 +1,13 @@
 import time
+from contextlib import nullcontext
+from dataclasses import asdict
 
 import torch
 from jaxtyping import Float
 from torch import Tensor, nn
+from tqdm import tqdm
 
+import wandb
 from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
 from tactex.rl.environment import BatchedGridEnv
 from tactex.rl.networks import ActorNetwork, CriticNetwork
@@ -131,3 +135,57 @@ class PPOTrainer:
             self.optimizer.step()
             self.optimizer.zero_grad()
         self.lr_scheduler.step()
+
+    def train(self) -> None:
+        """Collect a rollout and update the policy once per training iteration."""
+        run_context = nullcontext()
+        if self.args.use_wandb:
+            run_context = wandb.init(
+                project=self.args.wandb_project,
+                entity=self.args.wandb_entity,
+                name=self.run_name,
+                config=asdict(self.args),
+            )
+
+        start_time = time.perf_counter()
+        start_step = self.agent.step
+
+        with run_context as run:
+            if run is not None:
+                run.define_metric("train/env_steps")
+                run.define_metric(
+                    "train/*",
+                    step_metric="train/env_steps",
+                )
+
+            progress_bar = tqdm(
+                range(1, self.args.num_rollouts + 1),
+                desc="PPO training",
+                unit="rollout",
+            )
+            for rollout in progress_bar:
+                self.rollout_phase()
+                self.learning_phase()
+
+                env_steps = self.agent.step
+                elapsed_time = time.perf_counter() - start_time
+                steps_per_second = (env_steps - start_step) / elapsed_time
+                learning_rate = self.lr_scheduler.param_groups[0]["lr"]
+
+                progress_bar.set_postfix(
+                    steps=env_steps,
+                    steps_per_second=f"{steps_per_second:.2f}",
+                    learning_rate=f"{learning_rate:.6f}",
+                )
+
+                if run is not None:
+                    run.log(
+                        {
+                            "train/rollout": rollout,
+                            "train/env_steps": env_steps,
+                            "train/learning_rate": learning_rate,
+                            "train/steps_per_second": steps_per_second,
+                            "train/elapsed_time": elapsed_time,
+                        },
+                        step=rollout,
+                    )
