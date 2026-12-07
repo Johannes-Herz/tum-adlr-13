@@ -425,12 +425,13 @@ class TrainManager:
                 run_id=wandb_run.run.id if wandb_run else None,
             )
 
+            reconstructor.to(self.config.device).eval()
+
             if (
                 self.config.policy.model is not None
                 and self.config.policy.type == "model"
             ):
-                reconstructor.to(self.config.device)
-                # policy.model.to(self.config.device) # Don't need it now using stable baselines. Only for custom training functions!
+                pass  # policy.model.to(self.config.device) # Only for custom training functions!
 
             if self.config.algorithm.sb3:
                 algorithm.learn(
