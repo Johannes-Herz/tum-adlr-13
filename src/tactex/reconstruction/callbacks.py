@@ -3,9 +3,9 @@ from pathlib import Path
 from typing import Literal, Protocol, Self
 
 import torch
+import wandb
 from torch import nn, optim
 
-import wandb
 from tactex.configs import FileConfig
 
 
