@@ -114,13 +114,23 @@ class PPOTrainer:
             device=self.device,
         )
 
-    def rollout_phase(self) -> None:
-        """
-        Rollout phase: Collects new experiences from the environment and stores them in the buffer.
-        Uses PPOAgent's step_env() to step through environments
-        """
-        for step in range(self.num_steps_per_rollout):
+    def rollout_phase(self) -> dict[str, float]:
+        """Collect transitions and average post-ray reconstruction metrics."""
+        totals = {"iou": 0.0, "reconstruction_error": 0.0}
+        for _ in range(self.num_steps_per_rollout):
             infos = self.agent.step_env()
+            final_info = infos.get("final_info")
+            for name in totals:
+                values = infos[name]
+                if final_info is not None:
+                    # The normal info for finished envs describes the reset grid.
+                    values = np.where(infos["_final_info"], final_info[name], values)
+                totals[name] += float(values.mean())
+
+        return {
+            f"train/{name}": total / self.num_steps_per_rollout
+            for name, total in totals.items()
+        }
 
     def compute_ppo_objectives(self, minibatch: RolloutMinibatch) -> Float[Tensor, ""]:
         angle_distribution = self.agent.actor(minibatch.observations)
@@ -205,7 +215,7 @@ class PPOTrainer:
                 unit="rollout",
             )
             for rollout in progress_bar:
-                self.rollout_phase()
+                rollout_metrics = self.rollout_phase()
                 self.learning_phase()
 
                 env_steps = self.agent.step
@@ -227,6 +237,7 @@ class PPOTrainer:
                             "train/learning_rate": learning_rate,
                             "train/steps_per_second": steps_per_second,
                             "train/elapsed_time": elapsed_time,
+                            **rollout_metrics,
                         },
                         step=rollout,
                     )
