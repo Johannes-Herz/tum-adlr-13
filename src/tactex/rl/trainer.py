@@ -10,6 +10,8 @@ from torch import Tensor, nn
 from tqdm import tqdm
 
 import wandb
+from tactex.reconstruction.losses import BCEDiceLoss
+from tactex.reconstruction.metrics import build_metrics
 from tactex.reconstruction.unet import UNet
 from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
 from tactex.rl.environment import BatchedGridEnv
@@ -48,6 +50,13 @@ def make_reconstruction_callback(
     return predict_occupancy
 
 
+_reconstruction_loss_fn = BCEDiceLoss()
+
+
+def loss_from_probabilities(probabilities: Tensor, targets: Tensor) -> Tensor:
+    return _reconstruction_loss_fn(torch.logit(probabilities, eps=1e-6), targets)
+
+
 class PPOTrainer:
     def __init__(self, args: PPOArgs):
         self.args = args
@@ -56,6 +65,10 @@ class PPOTrainer:
         )
 
         self.device = torch.device(args.device)
+
+        self.reconstruction_metrics = build_metrics(
+            loss_fn=loss_from_probabilities, threshold=0.5
+        ).to(self.device)
 
         grids = np.load(
             Path(args.grids_path).expanduser(),
@@ -114,22 +127,37 @@ class PPOTrainer:
             device=self.device,
         )
 
+    @torch.no_grad()
     def rollout_phase(self) -> dict[str, float]:
-        """Collect transitions and average post-ray reconstruction metrics."""
-        totals = {"iou": 0.0, "reconstruction_error": 0.0}
+        """
+        Rollout phase: Collects new experiences from the environment and stores them in the buffer.
+        Returns:
+            A dictionary containing the reconstruction metrics for the completed episodes.
+        """
+        self.reconstruction_metrics.reset()
+        completed_episode = False
         for _ in range(self.num_steps_per_rollout):
             infos = self.agent.step_env()
             final_info = infos.get("final_info")
-            for name in totals:
-                values = infos[name]
-                if final_info is not None:
-                    # The normal info for finished envs describes the reset grid.
-                    values = np.where(infos["_final_info"], final_info[name], values)
-                totals[name] += float(values.mean())
+            # Only use the final_info if it is not None, otherwise skip to the next step.
+            if final_info is None:
+                continue
 
+            # The normal observation already belongs to the next episode.
+            finished = infos["_final_info"]
+            predictions = infos["final_observation"][finished, 2:3]
+            targets = final_info["ground_truth"][finished, None]
+            self.reconstruction_metrics.update(
+                torch.as_tensor(predictions, device=self.device),
+                torch.as_tensor(targets, dtype=torch.long, device=self.device),
+            )
+            completed_episode = True
+
+        if not completed_episode:
+            return {}
         return {
-            f"train/{name}": total / self.num_steps_per_rollout
-            for name, total in totals.items()
+            f"train/{name}": value.item()
+            for name, value in self.reconstruction_metrics.compute().items()
         }
 
     def compute_ppo_objectives(self, minibatch: RolloutMinibatch) -> Float[Tensor, ""]:

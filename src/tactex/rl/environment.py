@@ -93,7 +93,7 @@ class BatchedGridEnv(gym.vector.VectorEnv):
         self.prediction[env_index] = prediction
         self.error[env_index] = ((prediction - target) ** 2).mean(axis=(1, 2))
 
-        predicted = prediction >= 0.6  # threshold
+        predicted = prediction >= 0.5  # threshold
         intersection = np.count_nonzero(predicted & target, axis=(1, 2))
         union = np.count_nonzero(predicted | target, axis=(1, 2))
         self.iou[env_index] = np.divide(
@@ -147,20 +147,20 @@ class BatchedGridEnv(gym.vector.VectorEnv):
         terminated = self.num_rays >= self.max_rays
         truncated = np.zeros(self.num_envs, dtype=bool)
 
-        # Oreserve last observations
+        # Preserve the final prediction and target before drawing the next grid.
         finished = np.flatnonzero(terminated)
         final = {}
         if finished.size:
             final_obs = self._get_obs()
             final_info = self._get_info()
             for i in finished:
+                episode_info = {key: value[i] for key, value in final_info.items()}
+                episode_info["ground_truth"] = self.gt_grid[i].copy()
                 final = self._add_info(
                     final,
                     {
                         "final_observation": final_obs[i],
-                        "final_info": {
-                            key: value[i] for key, value in final_info.items()
-                        },
+                        "final_info": episode_info,
                     },
                     i,
                 )
