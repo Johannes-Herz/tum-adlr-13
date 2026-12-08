@@ -22,7 +22,9 @@ class TactexSB3Wrapper(VecEnv):
         self.render_mode = getattr(self.env, "render_mode", None)
 
     def reset(self) -> Observation:
-        observation, _ = self.env.reset()
+        observation, _ = self.env.reset(
+            seed=self._seeds[0] if self._seeds is not None else None
+        )
         return observation
 
     def step_async(self, actions: Action) -> None:

@@ -70,3 +70,14 @@ class IoUReward(RewardFunction):
         ).any(axis=(1, 2))
         reward = np.where(newly_observed, reward, reward - self.empty_ray_penalty)
         return reward.astype(np.float32)
+
+
+class StepReward(RewardFunction):
+    def __init__(self, step_penalty: float = 0.01):
+        self.step_penalty: float = step_penalty
+
+    def compute(self, prev_state: TactexState, next_state: TactexState) -> Reward:
+        reward: Reward = np.full(
+            (prev_state.batch_size,), -self.step_penalty, dtype=np.float32
+        )
+        return reward

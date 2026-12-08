@@ -26,6 +26,7 @@ class Settings(BaseSettings):
 
     data_root: Path = Path("data")
     models_root: Path = Path("models")
+    config_root: Path = Path("configs")
     hf_token: SecretStr | None = None
     log_timings: bool = True
     wandb_key: SecretStr | None = None
@@ -43,6 +44,8 @@ class Settings(BaseSettings):
             self.data_root = self.project_root / self.data_root
         if not self.models_root.is_absolute():
             self.models_root = self.project_root / self.models_root
+        if not self.config_root.is_absolute():
+            self.config_root = self.project_root / self.config_root
         return self
 
 

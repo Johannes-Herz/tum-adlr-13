@@ -3,10 +3,11 @@ from pathlib import Path
 from typing import Literal, Protocol, Self
 
 import torch
+import wandb
 from torch import nn, optim
 
-import wandb
 from tactex.configs import FileConfig
+from tactex.settings import get_settings
 
 
 class TrainingConfig(FileConfig):
@@ -42,9 +43,9 @@ class WandBRun(TrainingCallback):
         project: str | None = None,
         id: str | None = None,
         name: str | None = None,
-        dir: Path | None = None,
         config: dict | None = None,
         resume: Literal["allow", "must", "never"] | None = "allow",
+        sync_tensorboard: bool = False,
     ) -> None:
         if os.environ.get("WANDB_API_KEY") is None:
             raise ValueError(
@@ -57,10 +58,12 @@ class WandBRun(TrainingCallback):
             project=project,
             id=id,
             name=name,
-            dir=dir,
+            dir=str(get_settings().data_root / "wandb"),
             resume=resume,
             config=config,
+            sync_tensorboard=sync_tensorboard,
         )
+        self.sync_tensorboard: bool = sync_tensorboard
 
     def __enter__(self) -> Self:
         return self
@@ -76,6 +79,8 @@ class WandBRun(TrainingCallback):
         optimizer: optim.Optimizer,
         lr_scheduler: optim.lr_scheduler.LRScheduler | None,
     ) -> None:
+        if wandb.run is None or self.sync_tensorboard:
+            return
         self.run.log(metrics, step=epoch)
 
     def on_training_end(

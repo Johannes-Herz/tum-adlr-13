@@ -39,3 +39,7 @@ class TactexState:
             step=self.step,
             max_steps=self.max_steps,
         )
+
+    @property
+    def batch_size(self) -> int:
+        return self.traversal_grids.shape[0]
