@@ -43,7 +43,9 @@ class PPOArgs:
 
     reward_scale: float = 100.0  # scale rewards to avoid numerical issues
 
-    grids_path: str = (
-        "~/datasets/full_grid/shapenet/03797390/res064/v001/occupancy_grid.npy"
+    unet_path: str = (
+        "/home/tobias-witteler/models/shapenet/03797390_04225987/res064/v001/"
+        "unet_037397390-04225987_sweep_20261128T133258Z_3krfu6jc/"
+        "checkpoints_20261128T133258Z_3krfu6jc/best.pt"
     )
-    unet_checkpoint_path: str = "models/shapenet/03797390_04225987/res064/v001/best.pt"  # path to the pretrained UNet checkpoint
+    grids_path: str | None = None  # optional override for a single category

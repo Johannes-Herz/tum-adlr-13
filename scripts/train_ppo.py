@@ -9,8 +9,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Train the tactile ray-selection policy."
     )
-    parser.add_argument("--grids-path", default=defaults.grids_path)
-    parser.add_argument("--unet-checkpoint-path", default=defaults.unet_checkpoint_path)
+    parser.add_argument(
+        "--unet-path",
+        "--unet-checkpoint-path",
+        default=defaults.unet_path,
+        help="Path to the U-Net best.pt or latest.pt checkpoint.",
+    )
+    parser.add_argument(
+        "--grids-path",
+        default=defaults.grids_path,
+        help="Optional occupancy_grid.npy override for a single-category model.",
+    )
     parser.add_argument("--device", default=defaults.device)
     parser.add_argument("--num-envs", type=int, default=defaults.num_envs)
     parser.add_argument("--num-rollouts", type=int, default=defaults.num_rollouts)
