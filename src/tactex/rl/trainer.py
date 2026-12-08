@@ -269,3 +269,16 @@ class PPOTrainer:
                         },
                         step=rollout,
                     )
+
+            actor_path = Path("ppo_actor.pt")
+            torch.save(
+                {
+                    "model_state_dict": self.actor.state_dict(),
+                    "in_channels": self.observation_shape[0],
+                },
+                actor_path,
+            )
+            if run is not None:
+                artifact = wandb.Artifact(f"ppo-actor-{run.id}", type="model")
+                artifact.add_file(str(actor_path))
+                run.log_artifact(artifact, aliases=["latest"])

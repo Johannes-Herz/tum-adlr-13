@@ -1,7 +1,5 @@
 import argparse
 
-import torch
-
 from tactex.rl.ppo_dataclass import PPOArgs
 from tactex.rl.trainer import PPOTrainer
 
@@ -26,13 +24,6 @@ def main() -> None:
     trainer = PPOTrainer(args)
     try:
         trainer.train()
-        torch.save(
-            {
-                "model_state_dict": trainer.actor.state_dict(),
-                "in_channels": trainer.observation_shape[0],
-            },
-            "ppo_actor.pt",
-        )
     finally:
         trainer.envs.close()
 
