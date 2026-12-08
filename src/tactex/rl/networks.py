@@ -7,6 +7,8 @@ from torch.nn import functional as F
 
 
 class ActorNetwork(nn.Module):
+    """Choose one start and one end angle from the current reconstruction."""
+
     def __init__(
         self,
         in_channels: int = 3,
@@ -14,20 +16,17 @@ class ActorNetwork(nn.Module):
         super().__init__()
 
         ### Right now just some random architecture !!!!!!!
+        # Process sparse contact cells at full resolution before downsampling.
         self.network = nn.Sequential(
-            nn.Conv2d(
-                in_channels=in_channels,
-                out_channels=16,
-                kernel_size=3,
-                stride=2,
-                padding=1,
-            ),
+            nn.Conv2d(in_channels, 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
-            nn.AdaptiveAvgPool2d((4, 4)),
+            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.AdaptiveAvgPool2d((8, 8)),
             nn.Flatten(),
-            nn.Linear(32 * 4 * 4, 128),
+            nn.Linear(32 * 8 * 8, 128),
             nn.ReLU(),
             nn.Linear(128, 4),
         )
@@ -49,6 +48,8 @@ class ActorNetwork(nn.Module):
 
 
 class CriticNetwork(nn.Module):
+    """Estimate one expected return per observation."""
+
     def __init__(
         self,
         in_channels: int = 3,
@@ -67,11 +68,11 @@ class CriticNetwork(nn.Module):
             nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
-            nn.AdaptiveAvgPool2d((4, 4)),
+            nn.AdaptiveAvgPool2d((8, 8)),
             nn.Flatten(),
-            nn.Linear(32 * 4 * 4, 128),
+            nn.Linear(32 * 8 * 8, 64),
             nn.ReLU(),
-            nn.Linear(128, 1),
+            nn.Linear(64, 1),
         )
 
     def forward(self, observation: torch.Tensor) -> torch.Tensor:
