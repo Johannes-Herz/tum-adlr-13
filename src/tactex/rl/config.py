@@ -110,6 +110,19 @@ class AlgorithmConfig(FileConfig):
     buffer_size: int = Field(default=10_000, gt=0)
     ent_coef: float | str = Field(default=0)  # Note: str for "auto" option in SAC
 
+    @model_validator(mode="after")
+    def _validate_ent_coef(self) -> Self:
+        if isinstance(self.ent_coef, str):
+            if self.type != "sac":
+                raise ValueError(
+                    f"ent_coef must be a float for '{self.type}', got '{self.ent_coef}'."
+                )
+            if not self.ent_coef.startswith("auto"):
+                raise ValueError(
+                    f"ent_coef string must be 'auto' or 'auto_<init>' for SAC, got '{self.ent_coef}'."
+                )
+        return self
+
 
 class TrainConfig(FileConfig):
     """Configuration for training a reinforcement learning agent."""
@@ -119,7 +132,7 @@ class TrainConfig(FileConfig):
     device: torch.device = Field(
         default=torch.device("cuda" if torch.cuda.is_available() else "cpu")
     )
-    ckpt_every: int = Field(default=10_000, gt=0)
+    ckpt_every: int = Field(default=10_000, ge=0)
     ckpt_path: Path | None = Field(default=None)
     video_every: int = Field(default=1_000, gt=0)
     total_timesteps: int = Field(default=100_000, gt=0)
@@ -141,6 +154,16 @@ class TrainConfig(FileConfig):
         if isinstance(v, str):
             return torch.device(v)
         return v
+
+    @model_validator(mode="after")
+    def _validate_sb3(self) -> Self:
+        if self.env.sb3 != self.algorithm.sb3:
+            raise ValueError(
+                f"env.sb3 ({self.env.sb3}) and algorithm.sb3 ({self.algorithm.sb3}) must match."
+            )
+        if self.policy.type == "sb3" and not self.algorithm.sb3:
+            raise ValueError("policy.type 'sb3' requires algorithm.sb3 = true.")
+        return self
 
     @model_validator(mode="after")
     def _default_name(self) -> Self:

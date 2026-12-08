@@ -1,9 +1,11 @@
 import inspect
+import random
 from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
+import numpy as np
 import torch
 from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.base_class import BaseAlgorithm
@@ -45,13 +47,13 @@ from tactex.rl.policy import (
 )
 from tactex.rl.rewards import IoUReward, MSEReward, RewardFunction
 from tactex.rl.sb3 import TactexSB3Wrapper
-from tactex.settings import get_settings
+from tactex.settings import VAL_SEED, get_settings
 
 
 class ReconstructorManager(ModuleManager[ReconstructorConfig]):
     def build(
         self,
-        config: dict | None = None,
+        config: ReconstructorConfig | None = None,
     ) -> tuple[torch.nn.Module, tuple[ModelManager]]:
         cfg: ReconstructorConfig = self._resolve_config(overrides=config)
 
@@ -59,7 +61,7 @@ class ReconstructorManager(ModuleManager[ReconstructorConfig]):
         model: torch.nn.Module = model_manager.build()
         for param in model.parameters():
             param.requires_grad = False
-
+        model.eval()
         return model, (model_manager,)
 
 
@@ -72,7 +74,7 @@ class PolicyManager(ModuleManager[PolicyConfig]):
         self,
         action_mapper: ActionMapper,
         max_steps: int | None = None,
-        config: dict | None = None,
+        config: PolicyConfig | None = None,
     ) -> TactexPolicy | None:
         cfg: PolicyConfig = self._resolve_config(overrides=config)
 
@@ -99,13 +101,12 @@ class PolicyManager(ModuleManager[PolicyConfig]):
 
             kwargs: dict[str, Any] = self._extract_kwargs(model_cls, cfg.model)
             params: dict[str, inspect.Parameter] = inspect.signature(
-                model_cls.__init__
+                model_cls
             ).parameters
             if "action_dim" in params and "action_dim" not in kwargs:
                 kwargs["action_dim"] = action_mapper.dim
 
-            factory: Callable[..., torch.nn.Module] = model_cls.__init__
-            model: torch.nn.Module = factory(**kwargs)
+            model: torch.nn.Module = model_cls(**kwargs)
             return ModelPolicy(action_mapper=action_mapper, model=model)
 
         raise ValueError(f"Unknown policy type: {cfg.type}")
@@ -123,7 +124,7 @@ class PolicyManager(ModuleManager[PolicyConfig]):
         }
 
     def build_sb3_policy_kwargs(
-        self, config: dict | None = None
+        self, config: PolicyConfig | None = None
     ) -> dict[str, Any] | None:
         cfg: PolicyConfig = self._resolve_config(overrides=config)
         if cfg.type != "sb3" or cfg.model is None:
@@ -137,7 +138,7 @@ class PolicyManager(ModuleManager[PolicyConfig]):
 
 
 class RewardManager(ModuleManager[RewardConfig]):
-    def build(self, config: dict | None = None) -> RewardFunction:
+    def build(self, config: RewardConfig | None = None) -> RewardFunction:
         cfg: RewardConfig = self._resolve_config(overrides=config)
 
         if cfg.type == "iou":
@@ -153,7 +154,9 @@ class RewardManager(ModuleManager[RewardConfig]):
 
 
 class ActionManager(ModuleManager[ActionConfig]):
-    def build(self, resolution: int, config: dict | None = None) -> ActionMapper:
+    def build(
+        self, resolution: int, config: ActionConfig | None = None
+    ) -> ActionMapper:
         cfg: ActionConfig = self._resolve_config(overrides=config)
 
         if cfg.type == "absolute.angle":
@@ -168,7 +171,9 @@ class ActionManager(ModuleManager[ActionConfig]):
 
 class DatasetManager(ModuleManager[DatasetConfig]):
     def build(
-        self, split: Literal["train", "val", "test"], config: dict | None = None
+        self,
+        split: Literal["train", "val", "test"],
+        config: DatasetConfig | None = None,
     ) -> OccupancyGridDataset:
         cfg: DatasetConfig = self._resolve_config(overrides=config)
         limit: int | None = cfg.limits.get(split, None)
@@ -196,7 +201,7 @@ class EnvManager(ModuleManager[EnvConfig]):
         action_mapper: ActionMapper,
         observation_mapper: ObservationMapper,
         resolution: float,
-        config: dict | None = None,
+        config: EnvConfig | None = None,
     ) -> TactexEnv | TactexSB3Wrapper:
         cfg: EnvConfig = self._resolve_config(overrides=config)
 
@@ -222,7 +227,8 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
         env: TactexEnv | VecEnv,
         policy_kwargs: dict[str, Any] | None = None,
         device: torch.device | None = None,
-        config: dict | None = None,
+        seed: int | None = None,
+        config: AlgorithmConfig | None = None,
     ) -> BaseAlgorithm:
         cfg: AlgorithmConfig = self._resolve_config(overrides=config)
 
@@ -237,10 +243,15 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
                     else get_settings().models_root / cfg.checkpoint_path
                 )
             )
-            if ckpt_path is not None and ckpt_path.exists():
+            if ckpt_path is not None:
+                if not ckpt_path.exists():
+                    raise FileNotFoundError(f"Checkpoint not found: {ckpt_path}")
                 custom_objects: dict[str, Any] = {
                     "learning_rate": cfg.learning_rate,
                     "lr_schedule": lambda _: cfg.learning_rate,
+                    "n_steps": cfg.n_steps,
+                    "batch_size": cfg.batch_size,
+                    "ent_coef": cfg.ent_coef,
                 }
                 if cfg.type == "ppo":
                     algorithm = PPO.load(
@@ -250,17 +261,20 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
                     algorithm = SAC.load(
                         ckpt_path, env=env, device=device, custom_objects=custom_objects
                     )
+                algorithm.set_random_seed(seed)
             else:
                 if cfg.type == "ppo":
                     algorithm = PPO(
                         policy="MultiInputPolicy",
                         env=env,
                         device=device,
+                        seed=seed,
+                        batch_size=cfg.batch_size,
                         n_steps=cfg.n_steps,
                         learning_rate=cfg.learning_rate,
                         ent_coef=cfg.ent_coef,
                         policy_kwargs=policy_kwargs,
-                        tensorboard_log=f"{str(get_settings().data_root / 'tensorboard')}",
+                        tensorboard_log=f"{get_settings().data_root / 'tensorboard'!s}",
                         verbose=0,
                     )
                 if cfg.type == "sac":
@@ -268,13 +282,14 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
                         policy="MultiInputPolicy",
                         env=env,
                         device=device,
+                        seed=seed,
                         buffer_size=cfg.buffer_size,
                         batch_size=cfg.batch_size,
                         learning_starts=cfg.learning_starts,
                         learning_rate=cfg.learning_rate,
                         ent_coef=cfg.ent_coef,
                         policy_kwargs=policy_kwargs,
-                        tensorboard_log=f"{str(get_settings().data_root / 'tensorboard')}",
+                        tensorboard_log=f"{get_settings().data_root / 'tensorboard'!s}",
                         verbose=0,
                     )
         else:
@@ -303,8 +318,10 @@ class TrainManager:
             config=self.config.dataset
         )
 
-    def _build_observation_mapper(self) -> ObservationMapper:
-        return ObservationMapper(self.config.dataset.resolution)
+    def _build_observation_mapper(
+        self, resolution: int | None = None
+    ) -> ObservationMapper:
+        return ObservationMapper(resolution or self.config.dataset.resolution)
 
     def _get_callbacks(
         self, eval_env: TactexEnv | VecEnv, run_id: str | None = None
@@ -313,6 +330,9 @@ class TrainManager:
         raw_eval_env: TactexEnv = (
             eval_env if isinstance(eval_env, TactexEnv) else eval_env.venv.env
         )
+        num_envs: int = self.config.env.num_envs
+        eval_freq = max(self.config.ckpt_every // num_envs, 1)
+        video_freq = max(self.config.video_every // num_envs, 1)
         if self.config.ckpt_every > 0:
             base_dir: Path = self.config.ckpt_path or (get_settings().models_root)
             checkpointer_save_dir: Path = (
@@ -331,7 +351,7 @@ class TrainManager:
                             len(raw_eval_env.dataset), 128
                         ),  # Limit the number of evaluation episodes to avoid long evaluation times
                         log_path=checkpointer_save_dir,
-                        eval_freq=self.config.ckpt_every,
+                        eval_freq=eval_freq,
                         verbose=0,
                     )
                 )
@@ -339,14 +359,14 @@ class TrainManager:
             callbacks.append(
                 SB3WandBVideoCallback(
                     eval_env=raw_eval_env,
-                    every_n_steps=self.config.video_every,
+                    every_n_steps=video_freq,
                     deterministic=True,
                 )
             )
         return callbacks
 
     def _build_modules(
-        self, config: dict | None = None
+        self, config: TrainConfig | None = None
     ) -> tuple[
         RewardFunction,
         ObservationMapper,
@@ -359,24 +379,32 @@ class TrainManager:
         TactexPolicy | None,
         BaseAlgorithm,
     ]:
-        reward: RewardFunction = self.reward_manager.build(config=config)
-        observation_mapper: ObservationMapper = self._build_observation_mapper()
+        cfg: TrainConfig = config or self.config
+
+        torch.manual_seed(cfg.seed)
+        random.seed(cfg.seed)
+        np.random.seed(cfg.seed)
+
+        reward: RewardFunction = self.reward_manager.build(config=cfg.reward)
+        observation_mapper: ObservationMapper = self._build_observation_mapper(
+            resolution=cfg.dataset.resolution
+        )
         action_mapper: ActionMapper = self.action_manager.build(
-            resolution=self.config.dataset.resolution, config=config
+            resolution=cfg.dataset.resolution, config=cfg.action
         )
-        reconstructor, _ = self.reconstructor_manager.build(config=config)
+        reconstructor, _ = self.reconstructor_manager.build(config=cfg.reconstructor)
         train_dataset: OccupancyGridDataset = self.dataset_manager.build(
-            split="train", config=config
+            split="train", config=cfg.dataset
         )
-        val_dataset = self.dataset_manager.build(split="val", config=config)
+        val_dataset = self.dataset_manager.build(split="val", config=cfg.dataset)
         env: TactexEnv | VecEnv = self.env_manager.build(
             dataset=train_dataset,
             reconstruction_model=reconstructor,
             reward_function=reward,
             action_mapper=action_mapper,
             observation_mapper=observation_mapper,
-            resolution=self.config.dataset.resolution,
-            config=config,
+            resolution=cfg.dataset.resolution,
+            config=cfg.env,
         )
         eval_env: TactexEnv | VecEnv = self.env_manager.build(
             dataset=val_dataset,
@@ -384,19 +412,27 @@ class TrainManager:
             reward_function=reward,
             action_mapper=action_mapper,
             observation_mapper=observation_mapper,
-            resolution=self.config.dataset.resolution,
-            config=config,
+            resolution=cfg.dataset.resolution,
+            config=cfg.env,
         )
+        if isinstance(eval_env, VecEnv):
+            eval_env.seed(VAL_SEED)
+        else:
+            eval_env.reset(seed=VAL_SEED)
         policy: TactexPolicy | None = self.policy_manager.build(
             action_mapper=action_mapper,
-            max_steps=self.config.env.max_rays,
-            config=config,
+            max_steps=cfg.env.max_rays,
+            config=cfg.policy,
+        )
+        sb3_policy_kwargs: dict[str, Any] | None = (
+            self.policy_manager.build_sb3_policy_kwargs(config=cfg.policy)
         )
         algorithm = self.algorithm_manager.build(
             env=env,
-            policy_kwargs=self.policy_manager.build_sb3_policy_kwargs(),
-            device=self.config.device,
-            config=config,
+            policy_kwargs=sb3_policy_kwargs,
+            device=cfg.device,
+            seed=cfg.seed,
+            config=cfg.algorithm,
         )
 
         return (
