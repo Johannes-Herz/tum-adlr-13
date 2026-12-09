@@ -45,8 +45,95 @@ class TriangleConfig(BasePrimitiveConfig):
     max_height: float = 2.0
 
 
+class PolygonConfig(BasePrimitiveConfig):
+    """Random star-shaped (possibly non-convex) polygons with straight edges.
+
+    Vertices are placed at roughly evenly spaced angles around the center.
+    Each vertex radius is `radius * U(1 - concavity, 1)`, so `concavity = 0`
+    gives convex (cyclic) polygons and larger values give deeper dents.
+    """
+
+    primitive: Literal["polygon"] = "polygon"
+    min_vertices: int = 4
+    max_vertices: int = 10
+    min_radius: float = 0.3
+    max_radius: float = 1.0
+    min_concavity: float = 0.0
+    max_concavity: float = 0.6
+    angle_jitter: float = 0.8
+    """Fraction of the even angular spacing by which vertex angles may deviate."""
+
+
+class CapsuleConfig(BasePrimitiveConfig):
+    """Capsules (stadiums): thick line segments with round ends."""
+
+    primitive: Literal["capsule"] = "capsule"
+    min_length: float = 0.0
+    """Length of the straight segment (excluding the round caps)."""
+    max_length: float = 1.6
+    min_radius: float = 0.05
+    max_radius: float = 0.4
+    min_angle: float = 0.0
+    max_angle: float = float(np.pi)
+
+
+class BlobConfig(BasePrimitiveConfig):
+    """Smooth star-shaped blobs with radius r(t) = r0 * (1 + sum_k a_k cos(k t + phi_k)).
+
+    Harmonics k = 2..max_harmonic are used with amplitudes ~ N(0, 1) / k^decay,
+    rescaled so that sum_k |a_k| equals the sampled irregularity (< 1 keeps
+    the radius positive).
+    """
+
+    primitive: Literal["blob"] = "blob"
+    num_points: int = 128
+    min_radius: float = 0.3
+    max_radius: float = 0.8
+    max_harmonic: int = 6
+    decay: float = 1.0
+    min_irregularity: float = 0.1
+    max_irregularity: float = 0.6
+
+    @field_validator("max_irregularity")
+    @classmethod
+    def _validate_irregularity(cls, value: float) -> float:
+        if not 0.0 <= value < 1.0:
+            raise ValueError(f"max_irregularity must be in [0, 1), got {value}")
+        return value
+
+
+class EllipseConfig(BasePrimitiveConfig):
+    primitive: Literal["ellipse"] = "ellipse"
+    min_semi_axis: float = 0.1
+    max_semi_axis: float = 1.0
+    min_angle: float = 0.0
+    max_angle: float = float(np.pi)
+
+
+class ArcConfig(BasePrimitiveConfig):
+    """Thick circular arcs with round caps; closed rings (annuli) with `ring_probability`."""
+
+    primitive: Literal["arc"] = "arc"
+    min_radius: float = 0.2
+    max_radius: float = 0.9
+    min_thickness: float = 0.05
+    """Full width of the arc band."""
+    max_thickness: float = 0.3
+    min_aperture: float = float(np.pi / 3)
+    """Covered angle in radians; 2*pi is a closed ring."""
+    max_aperture: float = float(2 * np.pi)
+    ring_probability: float = 0.2
+
+
 type PrimitiveConfig = Annotated[
-    CircleConfig | RectangleConfig | TriangleConfig,
+    CircleConfig
+    | RectangleConfig
+    | TriangleConfig
+    | PolygonConfig
+    | CapsuleConfig
+    | BlobConfig
+    | EllipseConfig
+    | ArcConfig,
     Field(discriminator="primitive"),
 ]
 
@@ -54,6 +141,11 @@ PRIMITIVE_CONFIGS_REGISTRY: dict[str, type[PrimitiveConfig]] = {
     "circle": CircleConfig,
     "rectangle": RectangleConfig,
     "triangle": TriangleConfig,
+    "polygon": PolygonConfig,
+    "capsule": CapsuleConfig,
+    "blob": BlobConfig,
+    "ellipse": EllipseConfig,
+    "arc": ArcConfig,
 }
 
 
