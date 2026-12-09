@@ -104,9 +104,8 @@ class VanDerCorputRadialPolicy(RadialPolicy):
 
 
 class UncertaintyGreedyPolicy(TactexPolicy):
-    def __init__(self, action_mapper: ActionMapper, model: torch.nn.Module):
+    def __init__(self, action_mapper: ActionMapper):
         super().__init__(action_mapper)
-        self.model = model
 
     def act(self, observation: Observation, deterministic: bool = True) -> Action:
         uncertainties: np.ndarray = observation.get("uncertainties", None)
