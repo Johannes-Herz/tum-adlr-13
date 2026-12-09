@@ -25,13 +25,13 @@ class BasePrimitiveConfig(FileConfig):
 
 class CircleConfig(BasePrimitiveConfig):
     primitive: Literal["circle"] = "circle"
-    min_radius: float = 0.0
+    min_radius: float = 0.1
     max_radius: float = 1.0
 
 
 class RectangleConfig(BasePrimitiveConfig):
     primitive: Literal["rectangle"] = "rectangle"
-    min_size: float = 0.0
+    min_size: float = 0.1
     max_size: float = 2.0
     min_angle: float = 0.0
     max_angle: float = float(np.pi / 2)
@@ -39,9 +39,9 @@ class RectangleConfig(BasePrimitiveConfig):
 
 class TriangleConfig(BasePrimitiveConfig):
     primitive: Literal["triangle"] = "triangle"
-    min_area: float = 0.0
+    min_area: float = 0.05
     max_area: float = 2.0
-    min_height: float = 0.0
+    min_height: float = 0.15
     max_height: float = 2.0
 
 
