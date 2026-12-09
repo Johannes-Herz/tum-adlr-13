@@ -103,6 +103,32 @@ class VanDerCorputRadialPolicy(RadialPolicy):
         )
 
 
+class UncertaintyGreedyPolicy(TactexPolicy):
+    def __init__(self, action_mapper: ActionMapper, model: torch.nn.Module):
+        super().__init__(action_mapper)
+        self.model = model
+
+    def act(self, observation: Observation, deterministic: bool = True) -> Action:
+        uncertainties: np.ndarray = observation.get("uncertainties", None)
+        if uncertainties is None:
+            raise ValueError(
+                "UncertaintyGreedyPolicy requires 'uncertainties' in the observation."
+            )
+        B, H, W = uncertainties.shape
+        index: np.ndarray = uncertainties.reshape(B, H * W).argmax(axis=1)
+        y, x = np.unravel_index(index, (H, W))
+        c: float = (H - 1.0) / 2.0
+        a0 = np.arctan2(y - c, x - c)
+        a1 = a0 + np.pi
+        angles: np.ndarray = np.stack([a0, a1], axis=-1).astype(np.float32) % (
+            2 * np.pi
+        )
+        return self.action_mapper.from_angles(angles=angles)
+
+    def reset(self) -> None:
+        pass
+
+
 class ModelPolicy(TactexPolicy):
     def __init__(self, action_mapper: ActionMapper, model: torch.nn.Module):
         super().__init__(action_mapper)
