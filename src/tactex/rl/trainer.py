@@ -17,10 +17,10 @@ from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.metrics import build_metrics
 from tactex.reconstruction.unet import UNet
 from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
-from tactex.rl.environment import BatchedGridEnv
+from tactex.rl.config import TrainConfig
+from tactex.rl.env import TactexEnv
 from tactex.rl.networks import ActorNetwork, CriticNetwork
 from tactex.rl.ppo import PPOAgent
-from tactex.rl.ppo_dataclass import PPOArgs
 from tactex.rl.ppo_objectives import (
     calc_clipped_surrogated_objective,
     calc_entropy_bonus,
@@ -28,6 +28,8 @@ from tactex.rl.ppo_objectives import (
 )
 from tactex.rl.training import create_optimizer
 from tactex.settings import get_settings
+
+CONFIG_PATH = Path("configs/ppo.yaml")
 
 
 def _load_grid_split(
@@ -158,41 +160,37 @@ def loss_from_probabilities(probabilities: Tensor, targets: Tensor) -> Tensor:
 
 
 class PPOTrainer:
-    def __init__(self, args: PPOArgs):
-        self.args = args
+    def __init__(self, config: TrainConfig, envs: TactexEnv):
+        self.config = config
+        self.envs = envs
         self.run_name = (
-            f"{args.wandb_project}_seed{args.seed}_{time.strftime('%Y%m%d_%H%M%S')}"
+            f"{config.wandb.project}_seed{config.seed}_{time.strftime('%Y%m%d_%H%M%S')}"
         )
 
-        self.device = torch.device(args.device)
+        self.device = torch.device(config.device)
 
         self.reconstruction_metrics = build_metrics(
             loss_fn=loss_from_probabilities, threshold=0.5
         ).to(self.device)
 
-        unet_path = Path(args.unet_path).expanduser()
+        unet_path = Path(config.reconstructor.model.checkpoint_path).expanduser()
         checkpoint = load_unet_checkpoint(unet_path)
-        grids_override = Path(args.grids_path).expanduser() if args.grids_path else None
+        # grids_override = (
+        #     Path(config.grids_path).expanduser() if config.grids_path else None
+        # )
         grids = load_training_grids(
-            unet_path, checkpoint.get("config", {}).get("dataset"), grids_override
+            unet_path, checkpoint.get("config", {}).get("dataset"), None
         )
         reconstruction_callback = _reconstruction_callback(checkpoint, self.device)
 
-        self.envs = BatchedGridEnv(
-            num_envs=args.num_envs,
-            grids=grids,
-            max_rays=args.max_episode_steps,
-            reconstruction=reconstruction_callback,
-            reward_scale=args.reward_scale,
-        )
         self.num_envs = self.envs.num_envs
 
         self.action_shape = self.envs.single_action_space.shape
         self.observation_shape = self.envs.single_observation_space.shape
 
-        self.batch_size = args.num_envs * args.num_steps_per_rollout
+        self.batch_size = config.env.num_envs * config.algorithm.n_steps
 
-        self.num_steps_per_rollout = args.num_steps_per_rollout
+        self.num_steps_per_rollout = config.algorithm.n_steps
 
         self.actor = ActorNetwork(in_channels=self.observation_shape[0]).to(self.device)
         self.critic = CriticNetwork(in_channels=self.observation_shape[0]).to(
@@ -201,21 +199,21 @@ class PPOTrainer:
         self.optimizer, self.lr_scheduler = create_optimizer(
             actor=self.actor,
             critic=self.critic,
-            num_rollouts=args.num_rollouts,
-            initial_lr=args.initial_lr,
-            end_lr=args.end_lr,
+            num_rollouts=config.ppo.num_rollouts,
+            initial_lr=config.algorithm.learning_rate,
+            end_lr=config.ppo.end_lr,
         )
 
-        if self.batch_size % args.num_minibatches != 0:
+        if self.batch_size % config.ppo.num_minibatches != 0:
             raise ValueError(
-                f"Batch size {self.batch_size} is not divisible by number of minibatches {args.num_minibatches}"
+                f"Batch size {self.batch_size} is not divisible by number of minibatches {config.ppo.num_minibatches}"
             )
         self.buffer = RolloutBuffer(
             num_envs=self.num_envs,
             batch_size=self.batch_size,
-            minibatch_size=self.batch_size // args.num_minibatches,
-            epochs_per_rollout=args.epochs_per_rollout,
-            rng=torch.Generator(device=self.device).manual_seed(args.seed),
+            minibatch_size=self.batch_size // config.ppo.num_minibatches,
+            epochs_per_rollout=config.ppo.epochs_per_rollout,
+            rng=torch.Generator(device=self.device).manual_seed(config.seed),
         )
 
         self.agent = PPOAgent(
@@ -268,19 +266,19 @@ class PPOTrainer:
             minibatch_actions=minibatch.actions,
             minibatch_advantages=minibatch.advantages,
             minibatch_log_probs=minibatch.log_probs,
-            clip_eps=self.args.clip_eps,
-            eps=self.args.eps,
+            clip_eps=self.config.ppo.clip_eps,
+            eps=self.config.ppo.eps,
         )
 
         value_func_loss = calc_value_func_loss(
             values=values,
             minibatch_returns=minibatch.returns,
-            vf_coeff=self.args.vf_coeff,
+            vf_coeff=self.config.ppo.vf_coeff,
         )
 
         entropy_bonus = calc_entropy_bonus(
             dist=angle_distribution,
-            entropy_coeff=self.args.entropy_coeff,
+            entropy_coeff=self.config.algorithm.ent_coef,
         )
 
         total_objective = clipped_surrogate_objective - value_func_loss + entropy_bonus
@@ -297,7 +295,7 @@ class PPOTrainer:
         """
 
         minibatches = self.agent.get_minibatches(
-            gamma=self.args.gamma, gae_lambda=self.args.gae_lambda
+            gamma=self.config.ppo.gamma, gae_lambda=self.config.ppo.gae_lambda
         )
         for minibatch in minibatches:
             objective = self.compute_ppo_objectives(minibatch)
@@ -305,7 +303,7 @@ class PPOTrainer:
             nn.utils.clip_grad_norm_(
                 list(self.agent.actor.parameters())
                 + list(self.agent.critic.parameters()),
-                max_norm=self.args.max_grad_norm,
+                max_norm=self.config.ppo.max_grad_norm,
             )
             self.optimizer.step()
             self.optimizer.zero_grad()
@@ -314,16 +312,15 @@ class PPOTrainer:
     def train(self) -> None:
         """Collect a rollout and update the policy once per training iteration."""
         run_context = nullcontext()
-        if self.args.use_wandb:
-            wandb_key = get_settings().wandb_key
-            if wandb_key is not None:
-                wandb.login(key=wandb_key.get_secret_value())
-            run_context = wandb.init(
-                project=self.args.wandb_project,
-                entity=self.args.wandb_entity,
-                name=self.run_name,
-                config=asdict(self.args),
-            )
+        wandb_key = get_settings().wandb_key
+        if wandb_key is not None:
+            wandb.login(key=wandb_key.get_secret_value())
+        run_context = wandb.init(
+            project=self.config.wandb.project,
+            entity=self.config.wandb.entity,
+            name=self.run_name,
+            config=asdict(self.config.model_dump(mode="json")),
+        )
 
         start_time = time.perf_counter()
         start_step = self.agent.step
@@ -337,7 +334,7 @@ class PPOTrainer:
                 )
 
             progress_bar = tqdm(
-                range(1, self.args.num_rollouts + 1),
+                range(1, self.config.ppo.num_rollouts + 1),
                 desc="PPO training",
                 unit="rollout",
             )

@@ -47,6 +47,7 @@ from tactex.rl.policy import (
 )
 from tactex.rl.rewards import IoUReward, MSEReward, RewardFunction
 from tactex.rl.sb3 import TactexSB3Wrapper
+from tactex.rl.trainer import PPOTrainer
 from tactex.settings import VAL_SEED, get_settings
 
 
@@ -415,10 +416,27 @@ class TrainManager:
             resolution=cfg.dataset.resolution,
             config=cfg.env,
         )
+
         if isinstance(eval_env, VecEnv):
             eval_env.seed(VAL_SEED)
         else:
             eval_env.reset(seed=VAL_SEED)
+
+        # Return early for custom PPO, does SB3 policy and algorithm
+        if cfg.ppo is not None and cfg.ppo.custom:
+            return (
+                reward,
+                observation_mapper,
+                action_mapper,
+                reconstructor,
+                train_dataset,
+                val_dataset,
+                env,
+                eval_env,
+                None,  # policy
+                None,  # algorithm
+            )
+
         policy: TactexPolicy | None = self.policy_manager.build(
             action_mapper=action_mapper,
             max_steps=cfg.env.max_rays,
@@ -476,6 +494,10 @@ class TrainManager:
                 policy,
                 algorithm,
             ) = self._build_modules()
+
+            if self.config.ppo is not None and self.config.ppo.custom:
+                ppo_trainer = PPOTrainer(config=self.config, envs=env)
+                return ppo_trainer.train()
 
             # TODO: We have to set everything to the correct device, but this is not yet implemented. For now, we just use the default device.
 
