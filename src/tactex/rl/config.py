@@ -37,6 +37,7 @@ class RewardConfig(FileConfig):
     threshold: float | None = Field(default=None, gt=0, lt=1)
     empty_ray_penalty: float | None = Field(default=None, ge=0)
     eps: float = Field(default=1e-8, gt=0)
+    scale: float = Field(default=1.0, gt=0)
 
 
 class ActionConfig(FileConfig):
@@ -124,6 +125,22 @@ class AlgorithmConfig(FileConfig):
         return self
 
 
+class PPOConfig(FileConfig):
+    """Additional settings for the custom PPO trainer."""
+
+    custom: bool = Field(default=True)
+    epochs_per_rollout: int = Field(default=4, gt=0)
+    num_minibatches: int = Field(default=4, gt=0)
+    num_rollouts: int = Field(default=50, gt=0)
+    end_lr: float = Field(default=1e-7, gt=0)
+    clip_eps: float = Field(default=0.2, gt=0)
+    vf_coeff: float = Field(default=0.2, ge=0)
+    eps: float = Field(default=1e-8, gt=0)
+    max_grad_norm: float = Field(default=0.5, gt=0)
+    gamma: float = Field(default=0.99, ge=0, le=1)
+    gae_lambda: float = Field(default=0.95, ge=0, le=1)
+
+
 class TrainConfig(FileConfig):
     """Configuration for training a reinforcement learning agent."""
 
@@ -142,6 +159,7 @@ class TrainConfig(FileConfig):
     env: EnvConfig = Field(default_factory=EnvConfig)
     policy: PolicyConfig = Field(default_factory=PolicyConfig)
     algorithm: AlgorithmConfig = Field(default_factory=AlgorithmConfig)
+    ppo: PPOConfig | None = Field(default=None)
     dataset: DatasetConfig = Field(default_factory=DatasetConfig)
     wandb: WandBConfig | None = Field(default=None)
 
@@ -163,6 +181,26 @@ class TrainConfig(FileConfig):
             )
         if self.policy.type == "sb3" and not self.algorithm.sb3:
             raise ValueError("policy.type 'sb3' requires algorithm.sb3 = true.")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_custom_ppo(self) -> Self:
+        if self.ppo is None or not self.ppo.custom:
+            return self
+        if self.algorithm.type != "ppo" or self.algorithm.sb3:
+            raise ValueError(
+                "ppo.custom requires algorithm.type 'ppo' and algorithm.sb3 = false."
+            )
+
+        rollout_size = self.env.num_envs * self.algorithm.n_steps
+        minibatch_size, remainder = divmod(rollout_size, self.ppo.num_minibatches)
+        if remainder:
+            raise ValueError(
+                f"Rollout size ({rollout_size}) must be divisible by "
+                f"ppo.num_minibatches ({self.ppo.num_minibatches})."
+            )
+        if minibatch_size < 2:
+            raise ValueError("Custom PPO needs at least two transitions per minibatch.")
         return self
 
     @model_validator(mode="after")
