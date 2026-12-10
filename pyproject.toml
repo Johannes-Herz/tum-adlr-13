@@ -23,6 +23,8 @@ dependencies = [
     "wandb[media]>=0.31.0",
     "onnx>=1.23.2",
     "stable-baselines3[extra]>=2.9.2",
+    "gymnasium>=1.4.0",
+    "jaxtyping>=0.3.11",
 ]
 
 [project.scripts]

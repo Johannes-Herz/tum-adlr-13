@@ -1,7 +1,13 @@
 import numpy as np
 
 from tactex.timings import timed
-from tactex.typing import OccupancyGrid2D, Ray2D, Traversal2D, TraversalGrid2D
+from tactex.typing import (
+    OccupancyGrid2D,
+    Ray2D,
+    RayAngles2D,
+    Traversal2D,
+    TraversalGrid2D,
+)
 
 
 @timed()
@@ -24,6 +30,9 @@ def sample(resolution: int, b: int, n: int, rng: np.random.Generator) -> Ray2D:
         holds `[start, end]` and the last axis holds `(x, y)` coordinates.
     """
     angles: np.ndarray = rng.uniform(low=0, high=1, size=(b, n, 2)) * 2 * np.pi
+
+
+def rays_from_angles(angles: RayAngles2D, resolution: int) -> Ray2D:
     radius: float = float(resolution / 2 * np.sqrt(2))
     center: np.ndarray = np.array([resolution / 2, resolution / 2])
     start: np.ndarray = (
@@ -48,6 +57,30 @@ def sample(resolution: int, b: int, n: int, rng: np.random.Generator) -> Ray2D:
     )
     rays: Ray2D = np.stack([start, end], axis=-2)
     return rays
+
+
+@timed()
+def sample(resolution: int, b: int, n: int, rng: np.random.Generator) -> Ray2D:
+    """Sample random 2D rays between points on the grid's circumcircle.
+
+    For each of the `b` batch elements and `n` rays, two angles are sampled
+    independently and uniformly from `[0, 2*pi)` on a circle of radius
+    `(resolution / 2) * sqrt(2)` centered at `(resolution / 2, resolution / 2)`,
+    which fully encloses the `[0, resolution]^2` grid.
+
+    Args:
+        resolution: Number of grid cells per spatial axis.
+        b: Batch size (number of grids).
+        n: Number of rays to sample per grid.
+        rng: NumPy random number generator.
+
+    Returns:
+        Continuous ray endpoints of shape `(b, n, 2, 2)`, where the third axis
+        holds `[start, end]` and the last axis holds `(x, y)` coordinates.
+    """
+    angles: np.ndarray = rng.uniform(low=0, high=1, size=(b, n, 2)) * 2 * np.pi
+
+    return rays_from_angles(angles=angles, resolution=resolution)
 
 
 @timed()
