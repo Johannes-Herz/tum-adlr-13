@@ -446,6 +446,22 @@ class TrainManager:
             resolution=cfg.dataset.resolution,
             config=cfg.env,
         )
+
+        # Return early for custom PPO, does SB3 policy and algorithm
+        if cfg.ppo is not None and cfg.ppo.custom:
+            return (
+                reward,
+                observation_mapper,
+                action_mapper,
+                reconstructor,
+                train_dataset,
+                val_dataset,
+                env,
+                None,  # eval_env
+                None,  # policy
+                None,  # algorithm
+            )
+
         eval_env: TactexEnv | VecEnv = self.env_manager.build(
             dataset=val_dataset,
             reconstruction_model=reconstructor,
@@ -460,21 +476,6 @@ class TrainManager:
             eval_env.seed(VAL_SEED)
         else:
             eval_env.reset(seed=VAL_SEED)
-
-        # Return early for custom PPO, does SB3 policy and algorithm
-        if cfg.ppo is not None and cfg.ppo.custom:
-            return (
-                reward,
-                observation_mapper,
-                action_mapper,
-                reconstructor,
-                train_dataset,
-                val_dataset,
-                env,
-                eval_env,
-                None,  # policy
-                None,  # algorithm
-            )
 
         policy: TactexPolicy | None = self.policy_manager.build(
             action_mapper=action_mapper,
