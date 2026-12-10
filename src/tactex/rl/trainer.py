@@ -106,18 +106,6 @@ def iter_grid_split(
         yield category, grids_path, grids, indices
 
 
-def load_training_grids(
-    unet_path: Path, dataset_config: dict | None, grids_override: Path | None
-) -> np.ndarray:
-    train_grids = [
-        grids[indices]
-        for _, _, grids, indices in iter_grid_split(
-            unet_path, dataset_config, grids_override, split="train"
-        )
-    ]
-    return train_grids[0] if len(train_grids) == 1 else np.concatenate(train_grids)
-
-
 def load_unet_checkpoint(unet_path: Path) -> dict:
     checkpoint = torch.load(unet_path, map_location="cpu", weights_only=True)
     if checkpoint.get("model_config") is None or "model_state_dict" not in checkpoint:
@@ -170,16 +158,6 @@ class PPOTrainer:
         self.reconstruction_metrics = build_metrics(
             loss_fn=loss_from_probabilities, threshold=0.5
         ).to(self.device)
-
-        unet_path = Path(config.reconstructor.model.checkpoint_path).expanduser()
-        checkpoint = load_unet_checkpoint(unet_path)
-        # grids_override = (
-        #     Path(config.grids_path).expanduser() if config.grids_path else None
-        # )
-        grids = load_training_grids(
-            unet_path, checkpoint.get("config", {}).get("dataset"), None
-        )
-        reconstruction_callback = _reconstruction_callback(checkpoint, self.device)
 
         self.num_envs = self.envs.num_envs
 
