@@ -51,6 +51,7 @@ class ActionConfig(FileConfig):
 class DatasetConfig(FileConfig):
     """Configuration for a dataset."""
 
+    source: str = Field(default="shapenet")
     name: str | list[str]
     resolution: int = Field(default=64, gt=0)
     version: int = Field(default=1, gt=0)

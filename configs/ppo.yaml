@@ -7,6 +7,7 @@ video_every: 100
 total_timesteps: 200000
 
 dataset:
+  source: shapenet
   name: 
     - "03797390"
     - "04225987"
