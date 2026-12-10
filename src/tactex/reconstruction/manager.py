@@ -23,7 +23,11 @@ from tactex.reconstruction.config import (
     OptimizerConfig,
     TrainConfig,
 )
-from tactex.reconstruction.data import OccupancyGridDataset, build_dataloader
+from tactex.reconstruction.data import (
+    ConcatOccupancyGridDataset,
+    OccupancyGridDataset,
+    build_dataloader,
+)
 from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.metrics import build_metrics, build_trackers
 from tactex.reconstruction.resunet import ResidualUNet
@@ -122,12 +126,14 @@ class LRSchedulerManager(ModuleManager[LRSchedulerConfig]):
 class DataManager(ModuleManager[DataConfig]):
     def __init__(self, config: DataConfig):
         super().__init__(config)
-        self._dataset_cache: dict[tuple, OccupancyGridDataset] = {}
+        self._dataset_cache: dict[
+            tuple, OccupancyGridDataset | ConcatOccupancyGridDataset
+        ] = {}
 
     @classmethod
     def _build_dataloader(
         cls,
-        dataset: OccupancyGridDataset,
+        dataset: OccupancyGridDataset | ConcatOccupancyGridDataset,
         cfg: DataConfig,
         split: Literal["train", "val", "test"] = "train",
     ) -> torch.utils.data.DataLoader:
@@ -148,7 +154,7 @@ class DataManager(ModuleManager[DataConfig]):
 
     def _get_dataset(
         self, cfg: DataConfig, split: Literal["train", "val", "test"]
-    ) -> OccupancyGridDataset:
+    ) -> OccupancyGridDataset | ConcatOccupancyGridDataset:
         limit: int | None = cfg.limits.get(split, None)
         cache_key: tuple = (
             cfg.name,
@@ -159,19 +165,34 @@ class DataManager(ModuleManager[DataConfig]):
             limit,
         )
         if cache_key not in self._dataset_cache:
-            dataset_dir: Path = (
-                get_settings().data_root
-                / "datasets"
-                / cfg.name
-                / f"res{cfg.resolution:03d}"
-                / f"v{cfg.version:03d}"
-            )
-            self._dataset_cache[cache_key] = OccupancyGridDataset(
-                root=dataset_dir,
-                split=split,
-                in_memory=cfg.in_memory,
-                limit=limit,
-            )
+            if cfg.datasets is None:
+                dataset_dir: Path = (
+                    get_settings().data_root
+                    / "datasets"
+                    / cfg.name
+                    / f"res{cfg.resolution:03d}"
+                    / f"v{cfg.version:03d}"
+                )
+                self._dataset_cache[cache_key] = OccupancyGridDataset(
+                    root=dataset_dir,
+                    split=split,
+                    in_memory=cfg.in_memory,
+                    limit=limit,
+                )
+            else:
+                dataset_dirs: list[Path] = [
+                    get_settings().data_root
+                    / "datasets"
+                    / name
+                    / f"res{cfg.resolution:03d}"
+                    / f"v{cfg.version:03d}"
+                    for name in cfg.datasets
+                ]
+                self._dataset_cache[cache_key] = ConcatOccupancyGridDataset(
+                    roots=dataset_dirs,
+                    split=split,
+                    in_memory=cfg.in_memory,
+                )
         return self._dataset_cache[cache_key]
 
     def clear_cache(self) -> None:

@@ -23,6 +23,7 @@ class DataConfig(FileConfig):
     batch_size: int = Field(default=32, gt=0)
     num_workers: int = Field(default=4, ge=0)
     in_memory: bool = Field(default=True)
+    datasets: dict[str, dict[str, Any]] | None = Field(default=None)
 
 
 class ModelConfig(BaseModelConfig):
