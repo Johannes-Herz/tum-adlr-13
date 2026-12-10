@@ -141,6 +141,12 @@ class PPOConfig(FileConfig):
     max_grad_norm: float = Field(default=0.5, gt=0)
     gamma: float = Field(default=0.99, ge=0, le=1)
     gae_lambda: float = Field(default=0.95, ge=0, le=1)
+    actor_observation_keys: list[str] = Field(
+        default=["traversal_grids", "predictions", "uncertainties"]
+    )
+    critic_observation_keys: list[str] = Field(
+        default=["traversal_grids", "predictions", "uncertainties"]
+    )
 
 
 class TrainConfig(FileConfig):

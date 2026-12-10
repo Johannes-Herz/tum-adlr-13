@@ -66,6 +66,8 @@ ppo:
   max_grad_norm: 0.5
   gamma: 0.99
   gae_lambda: 0.95
+  actor_observation_keys: [traversal_grids, predictions, uncertainties]
+  critic_observation_keys: [traversal_grids, predictions, uncertainties]
 
 wandb:
   entity: tum-adlr-13
