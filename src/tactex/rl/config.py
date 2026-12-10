@@ -51,13 +51,14 @@ class ActionConfig(FileConfig):
 class DatasetConfig(FileConfig):
     """Configuration for a dataset."""
 
-    name: str
+    name: str | list[str]
     resolution: int = Field(default=64, gt=0)
     version: int = Field(default=1, gt=0)
     limits: dict[Literal["train", "val", "test"], int | None] = Field(
         default_factory=lambda: {"train": None, "val": None, "test": None}
     )
     in_memory: bool = Field(default=True)
+    from_single_file: bool = Field(default=False)
 
 
 class EnvConfig(FileConfig):

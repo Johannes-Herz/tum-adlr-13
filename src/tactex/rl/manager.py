@@ -177,11 +177,17 @@ class DatasetManager(ModuleManager[DatasetConfig]):
         config: DatasetConfig | None = None,
     ) -> OccupancyGridDataset:
         cfg: DatasetConfig = self._resolve_config(overrides=config)
+
+        category_name = cfg.name if isinstance(cfg.name, str) else "_".join(cfg.name)
+
+        if cfg.from_single_file:
+            return self._build_from_single_file(split, cfg)
+
         limit: int | None = cfg.limits.get(split, None)
         dataset_dir: Path = (
             get_settings().data_root
             / "datasets"
-            / cfg.name
+            / category_name
             / f"res{cfg.resolution:03d}"
             / f"v{cfg.version:03d}"
         )
@@ -190,6 +196,13 @@ class DatasetManager(ModuleManager[DatasetConfig]):
             split=split,
             in_memory=cfg.in_memory,
             limit=limit,
+        )
+
+    def _build_from_single_file(
+        self, split: Literal["train", "val", "test"], cfg: DatasetConfig
+    ) -> OccupancyGridDataset:
+        return NotImplementedError(
+            "Single file dataset loading is not implemented yet."
         )
 
 

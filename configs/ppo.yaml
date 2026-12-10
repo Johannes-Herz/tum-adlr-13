@@ -7,7 +7,9 @@ video_every: 100
 total_timesteps: 200000
 
 dataset:
-  name: "03624134"
+  name: 
+    - "03797390"
+    - "04225987"
   resolution: 64
   version: 1
   limits:
@@ -15,6 +17,7 @@ dataset:
     val: 100
     test: null
   in_memory: true
+  from_single_file: true
 
 reconstructor:
   model:
