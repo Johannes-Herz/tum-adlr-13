@@ -29,8 +29,6 @@ from tactex.rl.ppo_objectives import (
 from tactex.rl.training import create_optimizer
 from tactex.settings import get_settings
 
-CONFIG_PATH = Path("configs/ppo.yaml")
-
 
 def _load_grid_split(
     grids_path: Path, split_path: Path, split: str
