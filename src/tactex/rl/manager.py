@@ -426,6 +426,7 @@ class TrainManager:
             resolution=cfg.dataset.resolution, config=cfg.action
         )
         reconstructor, _ = self.reconstructor_manager.build(config=cfg.reconstructor)
+        reconstructor.to(cfg.device).eval()
         train_dataset: OccupancyGridDataset = self.dataset_manager.build(
             split="train",
             config=cfg.dataset,
