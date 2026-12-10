@@ -13,6 +13,7 @@ from stable_baselines3.common.callbacks import EvalCallback
 from stable_baselines3.common.vec_env import VecEnv, VecMonitor
 
 from tactex.configs.file import FileConfig
+from tactex.data.split import load_dataset_splits
 from tactex.manager import ModuleManager
 from tactex.reconstruction.callbacks import WandBRun
 from tactex.reconstruction.data import OccupancyGridDataset
@@ -175,13 +176,14 @@ class DatasetManager(ModuleManager[DatasetConfig]):
         self,
         split: Literal["train", "val", "test"],
         config: DatasetConfig | None = None,
+        model_path: Path | None = None,
     ) -> OccupancyGridDataset:
         cfg: DatasetConfig = self._resolve_config(overrides=config)
 
         category_name = cfg.name if isinstance(cfg.name, str) else "_".join(cfg.name)
 
         if cfg.from_single_file:
-            return self._build_from_single_file(split, cfg)
+            return self._build_from_single_file(split, cfg, model_path=model_path)
 
         limit: int | None = cfg.limits.get(split, None)
         dataset_dir: Path = (
@@ -199,11 +201,28 @@ class DatasetManager(ModuleManager[DatasetConfig]):
         )
 
     def _build_from_single_file(
-        self, split: Literal["train", "val", "test"], cfg: DatasetConfig
+        self,
+        split: Literal["train", "val", "test"],
+        cfg: DatasetConfig,
+        model_path: Path | None = None,
     ) -> OccupancyGridDataset:
-        return NotImplementedError(
-            "Single file dataset loading is not implemented yet."
+        """Load a dataset from a single .npy file with corresponding split indices saved in a .npz
+        file relative to the reconstruction model path."""
+
+        train, val, test = load_dataset_splits(
+            cfg.model_dump(), model_path=model_path, split_types=split
         )
+
+        if split == "train":
+            return train
+        elif split == "val":
+            return val
+        elif split == "test":
+            return test
+        else:
+            raise ValueError(
+                f"Unknown split type: {split}. Expected 'train', 'val', or 'test'."
+            )
 
 
 class EnvManager(ModuleManager[EnvConfig]):
@@ -408,9 +427,15 @@ class TrainManager:
         )
         reconstructor, _ = self.reconstructor_manager.build(config=cfg.reconstructor)
         train_dataset: OccupancyGridDataset = self.dataset_manager.build(
-            split="train", config=cfg.dataset
+            split="train",
+            config=cfg.dataset,
+            model_path=cfg.reconstructor.model.checkpoint_path,
         )
-        val_dataset = self.dataset_manager.build(split="val", config=cfg.dataset)
+        val_dataset = self.dataset_manager.build(
+            split="val",
+            config=cfg.dataset,
+            model_path=cfg.reconstructor.model.checkpoint_path,
+        )
         env: TactexEnv | VecEnv = self.env_manager.build(
             dataset=train_dataset,
             reconstruction_model=reconstructor,
