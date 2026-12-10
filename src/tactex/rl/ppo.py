@@ -1,11 +1,11 @@
 import math
 
 import torch
-from gymnasium.vector import VectorEnv
 from jaxtyping import Float
 from torch import Tensor
 
 from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
+from tactex.rl.env import TactexEnv
 from tactex.rl.networks import ActorNetwork, CriticNetwork
 
 
@@ -15,7 +15,7 @@ class PPOAgent:
         actor: ActorNetwork,
         critic: CriticNetwork,
         buffer: RolloutBuffer,
-        envs: VectorEnv,
+        envs: TactexEnv,
         device: str = "cpu",
     ):
 
