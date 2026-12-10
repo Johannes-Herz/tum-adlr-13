@@ -161,17 +161,25 @@ class PPOTrainer:
 
         self.num_envs = self.envs.num_envs
 
-        self.action_shape = self.envs.single_action_space.shape
-        self.observation_shape = self.envs.single_observation_space.shape
+        # self.action_shape = self.envs.single_action_space.shape
+
+        self.observation_space = self.envs.single_observation_space
+        actor_observation_keys = config.ppo.actor_observation_keys
+        critic_observation_keys = config.ppo.critic_observation_keys
 
         self.batch_size = config.env.num_envs * config.algorithm.n_steps
 
         self.num_steps_per_rollout = config.algorithm.n_steps
 
-        self.actor = ActorNetwork(in_channels=self.observation_shape[0]).to(self.device)
-        self.critic = CriticNetwork(in_channels=self.observation_shape[0]).to(
-            self.device
-        )
+        self.actor = ActorNetwork(
+            observation_space=self.observation_space,
+            observation_keys=actor_observation_keys,
+        ).to(self.device)
+        self.critic = CriticNetwork(
+            observation_space=self.observation_space,
+            observation_keys=critic_observation_keys,
+        ).to(self.device)
+
         self.optimizer, self.lr_scheduler = create_optimizer(
             actor=self.actor,
             critic=self.critic,
@@ -346,7 +354,7 @@ class PPOTrainer:
             torch.save(
                 {
                     "model_state_dict": self.actor.state_dict(),
-                    "in_channels": self.observation_shape[0],
+                    "in_channels": self.observation_space[0],
                 },
                 actor_path,
             )
