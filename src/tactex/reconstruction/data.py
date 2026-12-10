@@ -3,7 +3,7 @@ from typing import Literal
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import ConcatDataset, DataLoader, Dataset
 
 from tactex import timings
 from tactex.sensing.raycasting import cast, sample, traverse
@@ -43,12 +43,35 @@ class OccupancyGridDataset(Dataset):
             np.asarray(indices, dtype=np.int64) if indices is not None else None
         )
 
+        self._combined: ConcatDataset | None = None
+
+    @classmethod
+    def concatenate(
+        cls, datasets: list["OccupancyGridDataset"]
+    ) -> "OccupancyGridDataset":
+        """Concatenate multiple OccupancyGridDataset instances into one."""
+        if not datasets:
+            raise ValueError("At least one dataset is required.")
+
+        first = datasets[0]
+        if len(datasets) == 1:
+            return first
+
+        combined = cls(root=first.root, split=first.split)
+        combined._combined = ConcatDataset(datasets)
+        return combined
+
     def _lazy_load(self) -> np.ndarray | np.memmap:
         if self.grids is None:
             self.grids = np.load(self.root / self.filenmae, mmap_mode=self.mmap_mode)
         return self.grids
 
     def __getitem__(self, index: int) -> np.ndarray:
+        if self._combined is not None:
+            if isinstance(index, np.ndarray):
+                return np.stack([self._combined[int(i)] for i in index])
+            return self._combined[index]
+
         if self.grids is None:
             self._lazy_load()
 
@@ -58,6 +81,9 @@ class OccupancyGridDataset(Dataset):
         return np.array(self.grids[index]).astype(np.bool)
 
     def __len__(self):
+        if self._combined is not None:
+            return len(self._combined)
+
         if self.grids is None:
             self._lazy_load()
 
