@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     hf_token: SecretStr | None = None
     log_timings: bool = True
     wandb_key: SecretStr | None = None
+    hf_dataset_repo: str | None = None
 
     @property
     def project_root(self) -> Path:
