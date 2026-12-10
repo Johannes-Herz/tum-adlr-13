@@ -113,9 +113,9 @@ class UncertaintyGreedyPolicy(TactexPolicy):
             raise ValueError(
                 "UncertaintyGreedyPolicy requires 'uncertainties' in the observation."
             )
-        B, H, W = uncertainties.shape
+        B, _, H, W = uncertainties.shape
         index: np.ndarray = uncertainties.reshape(B, H * W).argmax(axis=1)
-        y, x = np.unravel_index(index, (H, W))
+        x, y = np.unravel_index(index, (H, W))
         c: float = (H - 1.0) / 2.0
         a0 = np.arctan2(y - c, x - c)
         a1 = a0 + np.pi
