@@ -1,7 +1,7 @@
 import gc
 from collections.abc import Callable
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import Literal
 
 import torch
 from torch.utils.data import ConcatDataset, Dataset
@@ -34,11 +34,11 @@ class ModelManager(ModuleManager[ModelConfig]):
     def build(self, config: ModelConfig | None = None) -> torch.nn.Module:
         cfg: ModelConfig = self._resolve_config(config)
         checkpoint: dict | None = None
-        if cfg.checkpoint_path is not None:
+        if cfg.ckpt_path is not None:
             ckpt_path: Path = (
-                cfg.checkpoint_path
-                if cfg.checkpoint_path.is_absolute()
-                else get_settings().models_root / cfg.checkpoint_path
+                cfg.ckpt_path
+                if cfg.ckpt_path.is_absolute()
+                else get_settings().models_root / cfg.ckpt_path
             )
             checkpoint: dict = torch.load(
                 f=ckpt_path, map_location="cpu", weights_only=False
