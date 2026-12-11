@@ -50,7 +50,7 @@ class OptimizerConfig(FileConfig):
     """Configuration for optimization and training."""
 
     type: Literal["adam", "sgd", "adamw"] = Field(default="adam")
-    learning_rate: float = Field(default=0.001, gt=0)
+    lr: float = Field(default=0.001, gt=0)
     weight_decay: float = Field(default=0.0001, ge=0)
     warmup_steps: int = Field(default=0, ge=0)
     grad_clip: float = Field(default=0.5, gt=0)
