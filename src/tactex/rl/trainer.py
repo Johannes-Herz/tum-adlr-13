@@ -1,13 +1,12 @@
 import re
 import time
+from collections import deque
 from collections.abc import Iterator
-from contextlib import nullcontext
-from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
 import torch
-from jaxtyping import Float
+from stable_baselines3.common.logger import Logger
 from torch import Tensor, nn
 from tqdm import tqdm
 
@@ -27,7 +26,6 @@ from tactex.rl.ppo_objectives import (
     calc_value_func_loss,
 )
 from tactex.rl.training import create_optimizer
-from tactex.settings import get_settings
 
 
 def _load_grid_split(
@@ -149,9 +147,9 @@ class PPOTrainer:
     def __init__(self, config: TrainConfig, envs: TactexEnv):
         self.config = config
         self.envs = envs
-        self.run_name = (
-            f"{config.wandb.project}_seed{config.seed}_{time.strftime('%Y%m%d_%H%M%S')}"
-        )
+        # self.run_name = (
+        #     f"{config.wandb.project}_seed{config.seed}_{time.strftime('%Y%m%d_%H%M%S')}"
+        # )
 
         self.device = torch.device(config.device)
 
@@ -170,6 +168,11 @@ class PPOTrainer:
         self.batch_size = config.env.num_envs * config.algorithm.n_steps
 
         self.num_steps_per_rollout = config.algorithm.n_steps
+
+        self.episode_returns = np.zeros(self.num_envs, dtype=np.float64)
+        self.episode_lengths = np.zeros(self.num_envs, dtype=np.int64)
+        self.recent_returns: deque[float] = deque(maxlen=100)
+        self.recent_lengths: deque[int] = deque(maxlen=100)
 
         self.actor = ActorNetwork(
             observation_space=self.observation_space,
@@ -241,7 +244,30 @@ class PPOTrainer:
             for name, value in self.reconstruction_metrics.compute().items()
         }
 
-    def compute_ppo_objectives(self, minibatch: RolloutMinibatch) -> Float[Tensor, ""]:
+    def collect_episode_metrics(self) -> dict[str, float]:
+        rewards = torch.stack(self.buffer.rewards).cpu().numpy()
+        dones = torch.stack(self.buffer.dones).cpu().numpy()
+
+        for step_rewards, step_dones in zip(rewards, dones, strict=True):
+            self.episode_returns += step_rewards
+            self.episode_lengths += 1
+
+            self.recent_returns.extend(self.episode_returns[step_dones].tolist())
+            self.recent_lengths.extend(self.episode_lengths[step_dones].tolist())
+            self.episode_returns[step_dones] = 0
+            self.episode_lengths[step_dones] = 0
+
+        if not self.recent_returns:
+            return {}
+
+        return {
+            "rollout/ep_rew_mean": float(np.mean(self.recent_returns)),
+            "rollout/ep_len_mean": float(np.mean(self.recent_lengths)),
+        }
+
+    def compute_ppo_objectives(
+        self, minibatch: RolloutMinibatch
+    ) -> tuple[Tensor, dict[str, float]]:
         angle_distribution = self.agent.actor(minibatch.observations)
         values = self.agent.critic(minibatch.observations)
 
@@ -267,9 +293,14 @@ class PPOTrainer:
 
         total_objective = clipped_surrogate_objective - value_func_loss + entropy_bonus
 
-        return total_objective
+        return total_objective, {
+            "train/total_objective": total_objective.detach(),
+            "train/value_func_loss": value_func_loss.detach(),
+            "train/entropy_bonus": entropy_bonus.detach(),
+            "train/advantage_mean": minibatch.advantages.mean().detach(),
+        }
 
-    def learning_phase(self) -> None:
+    def learning_phase(self) -> dict[str, float]:
         """
         Learning phase: Updates the policy and value networks using the experiences stored in the buffer.
             - Generates minibatches from buffer
@@ -281,8 +312,10 @@ class PPOTrainer:
         minibatches = self.agent.get_minibatches(
             gamma=self.config.ppo.gamma, gae_lambda=self.config.ppo.gae_lambda
         )
+        minibatch_metrics = []
         for minibatch in minibatches:
-            objective = self.compute_ppo_objectives(minibatch)
+            objective, metrics = self.compute_ppo_objectives(minibatch)
+            minibatch_metrics.append(metrics)
             objective.backward()
             nn.utils.clip_grad_norm_(
                 list(self.agent.actor.parameters())
@@ -293,72 +326,70 @@ class PPOTrainer:
             self.optimizer.zero_grad()
         self.lr_scheduler.step()
 
-    def train(self) -> None:
+        return {
+            name: torch.stack([metrics[name] for metrics in minibatch_metrics])
+            .mean()
+            .item()
+            for name in minibatch_metrics[0]
+        }
+
+    def train(
+        self, wandb_run: wandb.Run | None = None, logger: Logger | None = None
+    ) -> None:
         """Collect a rollout and update the policy once per training iteration."""
-        run_context = nullcontext()
-        wandb_key = get_settings().wandb_key
-        if wandb_key is not None:
-            wandb.login(key=wandb_key.get_secret_value())
-        run_context = wandb.init(
-            project=self.config.wandb.project,
-            entity=self.config.wandb.entity,
-            name=self.run_name,
-            config=asdict(self.config.model_dump(mode="json")),
-        )
+
+        run = wandb_run
 
         start_time = time.perf_counter()
         start_step = self.agent.step
 
-        with run_context as run:
-            if run is not None:
-                run.define_metric("train/env_steps")
-                run.define_metric(
-                    "train/*",
-                    step_metric="train/env_steps",
-                )
+        progress_bar = tqdm(
+            range(self.config.ppo.num_rollouts),
+            desc="PPO training",
+            unit="rollout",
+        )
 
-            progress_bar = tqdm(
-                range(1, self.config.ppo.num_rollouts + 1),
-                desc="PPO training",
-                unit="rollout",
+        for _ in progress_bar:
+            rollout_metrics = self.rollout_phase()
+            episode_metrics = self.collect_episode_metrics()
+            episode_metrics["rollout/reward_mean"] = (
+                torch.stack(self.buffer.rewards).mean().item()
             )
-            for rollout in progress_bar:
-                rollout_metrics = self.rollout_phase()
-                self.learning_phase()
 
-                env_steps = self.agent.step
-                elapsed_time = time.perf_counter() - start_time
-                steps_per_second = (env_steps - start_step) / elapsed_time
-                learning_rate = self.lr_scheduler.get_last_lr()[0]
+            num_timesteps = self.agent.step * self.num_envs
+            collected_steps = (self.agent.step - start_step) * self.num_envs
+            fps = int(collected_steps / (time.perf_counter() - start_time))
 
-                progress_bar.set_postfix(
-                    steps=env_steps,
-                    steps_per_second=f"{steps_per_second:.2f}",
-                    learning_rate=f"{learning_rate:.6f}",
-                )
+            # Diese LR wird für das anstehende Update verwendet.
+            learning_rate = self.optimizer.param_groups[0]["lr"]
+            learning_metrics = self.learning_phase()
 
-                if run is not None:
-                    run.log(
-                        {
-                            "train/rollout": rollout,
-                            "train/env_steps": env_steps,
-                            "train/learning_rate": learning_rate,
-                            "train/steps_per_second": steps_per_second,
-                            "train/elapsed_time": elapsed_time,
-                            **rollout_metrics,
-                        },
-                        step=rollout,
-                    )
-
-            actor_path = Path("ppo_actor.pt")
-            torch.save(
-                {
-                    "model_state_dict": self.actor.state_dict(),
-                    "in_channels": self.observation_space[0],
-                },
-                actor_path,
+            progress_bar.set_postfix(
+                steps=num_timesteps,
+                fps=fps,
+                learning_rate=f"{learning_rate:.6f}",
             )
-            if run is not None:
-                artifact = wandb.Artifact(f"ppo-actor-{run.id}", type="model")
-                artifact.add_file(str(actor_path))
-                run.log_artifact(artifact, aliases=["latest"])
+
+            if logger is not None:
+                logger.record("time/fps", fps)
+                logger.record("train/learning_rate", learning_rate)
+                logger.record("train/clip_range", self.config.ppo.clip_eps)
+
+                for metrics in (rollout_metrics, episode_metrics, learning_metrics):
+                    for name, value in metrics.items():
+                        logger.record(name, value)
+
+                logger.dump(step=num_timesteps)
+
+        actor_path = Path("ppo_actor.pt")
+        torch.save(
+            {
+                "model_state_dict": self.actor.state_dict(),
+                "in_channels": self.actor.in_channels,
+            },
+            actor_path,
+        )
+        if run is not None:
+            artifact = wandb.Artifact(f"ppo-actor-{run.id}", type="model")
+            artifact.add_file(str(actor_path))
+            run.log_artifact(artifact, aliases=["latest"])

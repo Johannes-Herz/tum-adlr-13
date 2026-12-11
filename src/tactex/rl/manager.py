@@ -10,6 +10,7 @@ import torch
 from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import EvalCallback
+from stable_baselines3.common.utils import configure_logger
 from stable_baselines3.common.vec_env import VecEnv, VecMonitor
 
 from tactex.configs.file import FileConfig
@@ -537,7 +538,17 @@ class TrainManager:
 
             if self.config.ppo is not None and self.config.ppo.custom:
                 ppo_trainer = PPOTrainer(config=self.config, envs=env)
-                return ppo_trainer.train()
+                run = wandb_run.run if wandb_run is not None else None
+
+                # For now, use same logger as sb3
+                logger = configure_logger(
+                    tensorboard_log=f"{get_settings().data_root / 'tensorboard'}",
+                    tb_log_name=self.config.name,
+                )
+                try:
+                    return ppo_trainer.train(wandb_run=run, logger=logger)
+                finally:
+                    logger.close()
 
             # TODO: We have to set everything to the correct device, but this is not yet implemented. For now, we just use the default device.
 
