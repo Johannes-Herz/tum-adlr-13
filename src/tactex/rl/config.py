@@ -214,6 +214,12 @@ class TrainConfig(FileConfig):
     @model_validator(mode="after")
     def _default_name(self) -> Self:
         if not self.name:
-            timestamp: str = datetime.now().strftime("%Y%m%d_%H%M")
-            self.name: str = f"{self.policy.type}_{self.algorithm.type}_{self.dataset.name}_res{self.dataset.resolution}_{timestamp}"
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+            policy_type = (
+                "custom_ppo" if self.ppo and self.ppo.custom else self.policy.type
+            )
+            self.name = (
+                f"{policy_type}_{self.algorithm.type}_{self.dataset.name}"
+                f"_res{self.dataset.resolution}_{timestamp}"
+            )
         return self

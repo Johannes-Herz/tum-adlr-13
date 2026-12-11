@@ -26,6 +26,7 @@ from tactex.rl.ppo_objectives import (
     calc_von_mises_entropy,
 )
 from tactex.rl.training import create_optimizer
+from tactex.settings import get_settings
 
 
 def _load_grid_split(
@@ -430,7 +431,10 @@ class PPOTrainer:
 
                 logger.dump(step=num_timesteps)
 
-        actor_path = Path("ppo_actor.pt")
+        run_name = (run.name if run is not None else None) or self.config.name
+        actor_dir = get_settings().models_root / "ppo_custom" / run_name
+        actor_dir.mkdir(parents=True, exist_ok=True)
+        actor_path = actor_dir / "ppo_actor.pt"
         torch.save(
             {
                 "model_state_dict": self.actor.state_dict(),

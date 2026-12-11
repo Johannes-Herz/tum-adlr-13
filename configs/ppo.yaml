@@ -73,6 +73,6 @@ ppo:
 
 wandb:
   entity: tum-adlr-13
-  project: ppo_agent
+  project: ppo_custom
   run_id: null
   run_name: null
