@@ -472,18 +472,3 @@ class TrainManager:
             project=self.config.wandb.project,
             entity=self.config.wandb.entity,
         )
-
-
-# class InferenceManager:
-#     def __init__(self, model_config: ModelConfig, device: torch.device):
-#         self.model_manager: ModelManager = ModelManager(
-#             model_config=model_config, device=device
-#         )
-
-#     def load_model(self, checkpoint_path: Path) -> torch.nn.Module:
-#         """Load a model from a checkpoint."""
-#         checkpoint: dict = torch.load(checkpoint_path, map_location="cpu")
-#         model_config: dict = checkpoint["model_config"]
-#         model: torch.nn.Module = self.model_manager.from_dict(model_config)
-#         model.load_state_dict(checkpoint["model_state_dict"])
-#         return model
