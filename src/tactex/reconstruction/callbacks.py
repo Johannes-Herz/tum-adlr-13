@@ -1,17 +1,9 @@
-import os
 from pathlib import Path
-from typing import Literal, Protocol, Self
+from typing import Literal, Protocol
 
 import torch
 import wandb
 from torch import nn, optim
-
-from tactex.configs import FileConfig
-from tactex.settings import get_settings
-
-
-class TrainingConfig(FileConfig):
-    pass
 
 
 class TrainingCallback(Protocol):
@@ -34,61 +26,14 @@ class TrainingCallback(Protocol):
     ) -> None: ...
 
 
-class WandBRun(TrainingCallback):
-    """Callback for logging metrics to Weights & Biases."""
+class WandBLogger(TrainingCallback):
+    """Logs the epoch metrics to the active wandb run."""
 
-    def __init__(
-        self,
-        entity: str | None = None,
-        project: str | None = None,
-        id: str | None = None,
-        name: str | None = None,
-        config: dict | None = None,
-        resume: Literal["allow", "must", "never"] | None = "allow",
-        sync_tensorboard: bool = False,
-    ) -> None:
-        if os.environ.get("WANDB_API_KEY") is None:
-            raise ValueError(
-                "WANDB_API_KEY is not set. Please set it to your Weights & Bias account API key to use WandBRun."
-            )
-        if os.environ.get("WANDB_MODE", "online") == "offline":
-            print("Warning: WANDB_MODE=offline, so WandBRun will not log metrics.")
-        self.run: wandb.Run = wandb.run or wandb.init(
-            entity=entity,
-            project=project,
-            id=id,
-            name=name,
-            dir=str(get_settings().data_root / "wandb"),
-            resume=resume,
-            config=config,
-            sync_tensorboard=sync_tensorboard,
-        )
-        self.sync_tensorboard: bool = sync_tensorboard
+    def on_epoch_end(self, epoch, metrics, model, optimizer, lr_scheduler) -> None:
+        if wandb.run is not None:
+            wandb.run.log(metrics, step=epoch)
 
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *exc) -> None:
-        self.run.finish()
-
-    def on_epoch_end(
-        self,
-        epoch: int,
-        metrics: dict[str, float],
-        model: nn.Module,
-        optimizer: optim.Optimizer,
-        lr_scheduler: optim.lr_scheduler.LRScheduler | None,
-    ) -> None:
-        if wandb.run is None or self.sync_tensorboard:
-            return
-        self.run.log(metrics, step=epoch)
-
-    def on_training_end(
-        self,
-        model: nn.Module,
-        optimizer: optim.Optimizer,
-        lr_scheduler: optim.lr_scheduler.LRScheduler | None,
-    ) -> None:
+    def on_training_end(self, model, optimizer, lr_scheduler) -> None:
         pass
 
 
