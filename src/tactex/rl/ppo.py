@@ -77,9 +77,11 @@ class PPOAgent:
         observations = self.next_observations
         actions, log_probs, values = self.choose_action(observations)
 
+        env_action = self.envs.action_mapper.from_angles(actions.cpu().numpy())
+
         # Step the environment
         next_observations, rewards, terminateds, truncateds, infos = self.envs.step(
-            actions.cpu().numpy()
+            env_action
         )
         # Save only observations that are needed for current PPO config as a tensor
         next_observations = self._observations_to_tensor(next_observations)
