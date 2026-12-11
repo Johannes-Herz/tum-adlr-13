@@ -58,8 +58,17 @@ class Checkpointer(TrainingCallback):
         self.best_metric: float | None = None
         self.run_metadata = dict(run_metadata or {})
 
+    @classmethod
+    def checkpoint_name(cls, run_id: str, epoch: int | None) -> str:
+        if epoch is None:
+            return f"checkpoint-{run_id}.pt"
+        else:
+            return f"checkpoint-{run_id}_{epoch}.pt"
+
     def _save_wandb_artifact(self, path: Path, alias: str) -> None:
-        artifact = wandb.Artifact(name=f"checkpoint-{wandb.run.id}", type="model")
+        artifact = wandb.Artifact(
+            name=f"{self.checkpoint_name(wandb.run.id, None)}", type="model"
+        )
         artifact.add_file(str(path), name=path.name)
         wandb.run.log_artifact(artifact, aliases=[alias])
 

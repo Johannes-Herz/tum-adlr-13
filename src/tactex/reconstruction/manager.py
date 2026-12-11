@@ -58,6 +58,28 @@ class ModelManager(ModuleManager[ModelConfig]):
             model.load_state_dict(checkpoint["model_state_dict"])
         return model
 
+    @classmethod
+    def _resolve_checkpoint(path: str | Path) -> Path:
+        WANDB_PREFIX: str = "wandb://"
+        if isinstance(path, str) and path.startswith(WANDB_PREFIX):
+            import wandb
+
+            path, alias = path.removeprefix(WANDB_PREFIX).rsplit(":", maxsplit=1)
+            entity, project, run_id = path.split("/")
+            target: Path = (
+                get_settings().models_root / "wandb" / entity / project / run_id
+            )
+            wandb.Api().artifact(
+                f"{entity}/{project}/{Checkpointer.checkpoint_name(run_id, None)}:{alias}"
+            ).download(root=str(target))
+            return target / f"{alias}.pt"
+        path = Path(path)
+        if not path.exists():
+            raise FileNotFoundError(f"Checkpoint path does not exist: {path}")
+        if path.is_absolute():
+            return path
+        return get_settings().models_root / path
+
 
 class OptimizerManager(ModuleManager[OptimizerConfig]):
     def build(
