@@ -51,13 +51,13 @@ algorithm:
   sb3: false
   checkpoint_path: null
   learning_rate: 3.0e-4
-  n_steps: 128                # in custom ppo: num_steps_per_rollout || batch_size = n_steps * num_envs
+  n_steps: 200                # in custom ppo: num_steps_per_rollout || batch_size = n_steps * num_envs
   ent_coef: 0.01
 
 ppo:
   custom: true
-  epochs_per_rollout: 4
-  num_minibatches: 4          # minibatch_size = batch_size / num_minibatches
+  epochs_per_rollout: 8
+  num_minibatches: 10          # minibatch_size = batch_size / num_minibatches
   num_rollouts: 50
   end_lr: 1.0e-7
   clip_eps: 0.2

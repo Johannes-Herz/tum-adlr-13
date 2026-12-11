@@ -216,12 +216,15 @@ class PPOTrainer:
         """
         Rollout phase: Collects new experiences from the environment and stores them in the buffer.
         Returns:
-            A dictionary containing the reconstruction metrics for the completed episodes.
+            Mean IoU over all steps and reconstruction metrics for completed episodes.
         """
         self.reconstruction_metrics.reset()
-        completed_episode = False
+        step_ious: list[np.ndarray] = []
+        final_ious: list[np.ndarray] = []
         for _ in range(self.num_steps_per_rollout):
             infos = self.agent.step_env()
+            iou_per_env = infos["iou_per_env"]
+            step_ious.append(iou_per_env)
             final_info = infos.get("final_info")
             # Only use the final_info if it is not None, otherwise skip to the next step.
             if final_info is None:
@@ -229,20 +232,24 @@ class PPOTrainer:
 
             # The normal observation already belongs to the next episode.
             finished = infos["_final_info"]
+            final_ious.append(iou_per_env[finished])
             predictions = infos["final_observation"]["predictions"][finished]
             targets = final_info["ground_truth"][finished, None]
             self.reconstruction_metrics.update(
                 torch.as_tensor(predictions, device=self.device),
                 torch.as_tensor(targets, dtype=torch.long, device=self.device),
             )
-            completed_episode = True
 
-        if not completed_episode:
-            return {}
-        return {
-            f"train/{name}": value.item()
-            for name, value in self.reconstruction_metrics.compute().items()
-        }
+        metrics = {"rollout/iou_env_step_mean": float(np.concatenate(step_ious).mean())}
+        if final_ious:
+            metrics["rollout/iou_final_mean"] = float(np.concatenate(final_ious).mean())
+            metrics.update(
+                {
+                    f"train/{name}": value.item()
+                    for name, value in self.reconstruction_metrics.compute().items()
+                }
+            )
+        return metrics
 
     def collect_episode_metrics(self) -> dict[str, float]:
         rewards = torch.stack(self.buffer.rewards).cpu().numpy()

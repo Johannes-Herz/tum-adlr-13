@@ -84,6 +84,18 @@ class PPOAgent:
             env_action
         )
 
+        # Measure each reconstruction against its target before any reset.
+        predicted = next_observations["predictions"][:, 0] > 0.5
+        target = self.envs.state.occupancy_grids
+        intersection = np.count_nonzero(predicted & target, axis=(1, 2))
+        union = np.count_nonzero(predicted | target, axis=(1, 2))
+        infos["iou_per_env"] = np.divide(
+            intersection,
+            union,
+            out=np.zeros_like(union, dtype=np.float32),
+            where=union > 0,
+        )
+
         # Convert to tensors
         rewards = torch.as_tensor(rewards, dtype=torch.float32, device=self.device)
         terminateds = torch.as_tensor(terminateds, dtype=torch.bool, device=self.device)
