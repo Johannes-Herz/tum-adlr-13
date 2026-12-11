@@ -86,12 +86,8 @@ class PPOAgent:
 
         # Convert to tensors
         rewards = torch.as_tensor(rewards, dtype=torch.float32, device=self.device)
-        terminateds = torch.as_tensor(
-            terminateds, dtype=torch.float32, device=self.device
-        )
-        truncateds = torch.as_tensor(
-            truncateds, dtype=torch.float32, device=self.device
-        )
+        terminateds = torch.as_tensor(terminateds, dtype=torch.bool, device=self.device)
+        truncateds = torch.as_tensor(truncateds, dtype=torch.bool, device=self.device)
 
         if (truncateds == True).any():
             raise NotImplementedError("Truncated episodes not implemented yet.")
