@@ -29,7 +29,6 @@ class OccupancyGridDatasetV2(Dataset):
         self.limit: int | None = limit
         self.seed: int = seed
         self.mmap_mode: Literal["r"] | None = None if in_memory else "r"
-        self.grids: np.ndarray | None = None
         self.filepath: Path = self._build_filepath()
         self.grids = np.load(self.filepath, mmap_mode=self.mmap_mode)
         self.indices: np.ndarray = self._build_indices()
@@ -43,7 +42,7 @@ class OccupancyGridDatasetV2(Dataset):
         return filepath
 
     def _build_indices(self) -> np.ndarray:
-        rng: np.random.Generator = np.random.default_rng(0)
+        rng: np.random.Generator = np.random.default_rng(self.seed)
         indices: np.ndarray = rng.permutation(len(self.grids))
         if self.limit is not None:
             indices = indices[: self.limit]
