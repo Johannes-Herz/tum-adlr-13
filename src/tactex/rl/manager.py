@@ -1,6 +1,5 @@
 import inspect
 import random
-from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -13,7 +12,6 @@ from stable_baselines3.common.callbacks import EvalCallback
 from stable_baselines3.common.utils import configure_logger
 from stable_baselines3.common.vec_env import VecEnv, VecMonitor
 
-from tactex.configs.file import FileConfig
 from tactex.data.split import load_dataset_splits
 from tactex.manager import ModuleManager
 from tactex.reconstruction.callbacks import WandBRun
@@ -102,7 +100,7 @@ class PolicyManager(ModuleManager[PolicyConfig]):
             if model_cls is None:
                 raise ValueError(f"Unknown model type: {cfg.model.type}")
 
-            kwargs: dict[str, Any] = self._extract_kwargs(model_cls, cfg.model)
+            kwargs: dict[str, Any] = self.extract_kwargs(model_cls, cfg.model)
             params: dict[str, inspect.Parameter] = inspect.signature(
                 model_cls
             ).parameters
@@ -113,18 +111,6 @@ class PolicyManager(ModuleManager[PolicyConfig]):
             return ModelPolicy(action_mapper=action_mapper, model=model)
 
         raise ValueError(f"Unknown policy type: {cfg.type}")
-
-    @staticmethod
-    def _extract_kwargs(
-        fn: Callable, cfg: FileConfig, exclude: set[str] | None = None
-    ) -> dict[str, Any]:
-        exclude = exclude or set()
-        params = inspect.signature(fn.__init__).parameters
-        return {
-            k: v
-            for k, v in cfg.model_dump().items()
-            if k in params and k not in exclude
-        }
 
     def build_sb3_policy_kwargs(
         self, config: PolicyConfig | None = None

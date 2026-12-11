@@ -1,5 +1,4 @@
 import gc
-import inspect
 import random
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -11,7 +10,6 @@ import torch
 import wandb
 from torchmetrics import MetricCollection, MetricTracker
 
-from tactex.configs.file import FileConfig
 from tactex.manager import ModuleManager
 from tactex.reconstruction.callbacks import Checkpointer, EarlyStopping, WandBRun
 from tactex.reconstruction.config import (
@@ -63,23 +61,11 @@ class ModelManager(ModuleManager[ModelConfig]):
         factory: Callable[..., torch.nn.Module] = (
             model_cls if cfg.widths is not None else model_cls.from_depth
         )
-        model: torch.nn.Module = factory(**self._extract_kwargs(factory, cfg))
+        model: torch.nn.Module = factory(**self.extract_kwargs(factory, cfg))
 
         if checkpoint is not None:
             model.load_state_dict(checkpoint["model_state_dict"])
         return model
-
-    @staticmethod
-    def _extract_kwargs(
-        fn: Callable, cfg: FileConfig, exclude: set[str] | None = None
-    ) -> dict[str, Any]:
-        exclude = exclude or set()
-        params = inspect.signature(fn.__init__).parameters
-        return {
-            k: v
-            for k, v in cfg.model_dump().items()
-            if k in params and k not in exclude
-        }
 
 
 class OptimizerManager(ModuleManager[OptimizerConfig]):
