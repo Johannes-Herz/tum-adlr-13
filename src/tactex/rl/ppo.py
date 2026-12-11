@@ -25,7 +25,7 @@ class PPOAgent:
 
         self.actor = actor.to(self.device)
         self.critic = critic.to(self.device)
-        self.observation_key = (
+        self.observation_keys = (
             self.actor.observation_keys
         )  # Assuming both actor and critic use the same keys
         self.buffer = buffer
