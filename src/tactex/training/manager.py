@@ -1,0 +1,107 @@
+import gc
+import random
+from abc import ABC, abstractmethod
+from contextlib import AbstractContextManager, nullcontext
+from pathlib import Path
+from typing import Any, ClassVar
+
+import numpy as np
+import torch
+import wandb
+
+from tactex.configs.train import TrainConfig
+from tactex.settings import get_settings
+from tactex.training.wandb import WandBRun
+
+
+def seed_everything(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+class TrainManager[TConfig: TrainConfig](ABC):
+    """Shared training flow: wandb run, run directory, config.yaml, seeding, sweeps.
+
+    Subclasses implement `_train`, which builds and trains everything from the
+    config it receives (self.config for `train`, the sweep config per sweep run).
+    """
+
+    SYNC_TENSORBOARD: ClassVar[bool] = False
+
+    def __init__(self, config: TConfig):
+        self.config: TConfig = config
+
+    def train(self) -> Any:
+        with self._wandb_ctx() as run:
+            return self._run(self.config, run)
+
+    def sweep(self) -> None:
+        if self.config.sweep is None or self.config.wandb is None:
+            raise ValueError("A sweep needs both a 'sweep' and a 'wandb' config.")
+        sweep: dict[str, Any] = self.config.sweep.to_wandb_sweep()
+        sweep |= {
+            "name": self.config.name,
+            "project": self.config.wandb.project,
+            "entity": self.config.wandb.entity,
+        }
+        sweep_id: str = wandb.sweep(
+            sweep=sweep,
+            project=self.config.wandb.project,
+            entity=self.config.wandb.entity,
+        )
+        wandb.agent(
+            sweep_id=sweep_id,
+            function=self._sweep,
+            count=self.config.sweep.num_runs,
+            project=self.config.wandb.project,
+            entity=self.config.wandb.entity,
+        )
+
+    def run_dir(self, cfg: TConfig, run_id: str) -> Path:
+        base: Path = cfg.ckpt_path or get_settings().models_root
+        return base / cfg.KIND / cfg.data.label / run_id
+
+    @abstractmethod
+    def _train(self, cfg: TConfig, run_dir: Path, run: WandBRun | None) -> Any:
+        """Build all modules from `cfg` and train them; save checkpoints into `run_dir`."""
+
+    def _run(self, cfg: TConfig, run: WandBRun | None) -> Any:
+        run_id: str = run.run.id if run is not None else cfg.name
+        run_dir: Path = self.run_dir(cfg, run_id)
+        cfg.to_file(run_dir / "config.yaml")
+        seed_everything(cfg.seed)
+        return self._train(cfg, run_dir, run)
+
+    def _sweep(self) -> None:
+        with WandBRun(sync_tensorboard=self.SYNC_TENSORBOARD) as run:
+            try:
+                cfg: TConfig = self.config.with_overrides(dict(run.run.config))
+            except ValueError as e:
+                run.skip(f"Invalid sweep config: {e}")
+                return
+            run.run.config.update(cfg.model_dump(mode="json"), allow_val_change=False)
+            try:
+                self._run(cfg, run)
+            finally:
+                self._cleanup()
+
+    def _wandb_ctx(self) -> AbstractContextManager[WandBRun | None]:
+        if self.config.wandb is None:
+            return nullcontext(None)
+        return WandBRun(
+            entity=self.config.wandb.entity,
+            project=self.config.wandb.project,
+            id=self.config.wandb.run_id,
+            name=self.config.wandb.run_name or self.config.name,
+            config=self.config.model_dump(mode="json"),
+            sync_tensorboard=self.SYNC_TENSORBOARD,
+        )
+
+    @staticmethod
+    def _cleanup() -> None:
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
