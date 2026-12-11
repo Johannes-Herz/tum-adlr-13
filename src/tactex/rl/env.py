@@ -89,13 +89,15 @@ class TactexEnv(gym.vector.VectorEnv):
             [self.state.step >= self.state.max_steps] * B, axis=0
         )
         truncated: bool = np.stack([False] * B, axis=0)
+        info = self._info()
+        info["contact_hit"] = traversal_grids[:, 0].any(axis=(1, 2))
 
         return (
             self.observation_mapper.from_state(self.state),
             reward,
             terminated,
             truncated,
-            self._info(),
+            info,
         )
 
     def reset(
