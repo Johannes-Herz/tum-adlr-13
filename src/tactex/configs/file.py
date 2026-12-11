@@ -54,3 +54,21 @@ class FileConfig(BaseModel):
 
     def __str__(self) -> str:
         return yaml.safe_dump(self.model_dump(), sort_keys=False).strip()
+
+    def with_overrides(self, overrides: dict[str, Any]) -> Self:
+        """Return a copy with dotted-key overrides applied, e.g. {"optimizer.learning_rate": 1e-3}."""
+        data: dict[str, Any] = self.model_dump(mode="python")
+        for key, value in overrides.items():
+            if key.startswith("_"):
+                continue
+            *parents, leaf = key.split(".")
+            node: dict[str, Any] = data
+            for part in parents:
+                child = node.get(part)
+                if not isinstance(child, dict):
+                    raise TypeError(
+                        f"Cannot override {key!r}: {part!r} is not a section."
+                    )
+                node = child
+            node[leaf] = value
+        return type(self).model_validate(data)
