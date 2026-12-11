@@ -83,8 +83,6 @@ class PPOAgent:
         next_observations, rewards, terminateds, truncateds, infos = self.envs.step(
             env_action
         )
-        # Save only observations that are needed for current PPO config as a tensor
-        next_observations = self._observations_to_tensor(next_observations)
 
         # Convert to tensors
         rewards = torch.as_tensor(rewards, dtype=torch.float32, device=self.device)
@@ -108,6 +106,12 @@ class PPOAgent:
             dones=terminateds,
         )
 
+        if (terminateds == True).any():
+            # Reset the environment, all envs have same episode length
+            next_observations, _ = self.envs.reset()
+
+        # Save only observations that are needed for current PPO config as a tensor
+        next_observations = self._observations_to_tensor(next_observations)
         self.next_observations = next_observations
 
         self.step += 1
