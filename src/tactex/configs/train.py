@@ -27,7 +27,7 @@ class TrainConfig(ABC, FileConfig):
             "cuda" if torch.cuda.is_available() else "cpu"
         )
     )
-    ckpt_every: int = Field(ge=0)
+    ckpt_every: int = Field(default=1, ge=0)
     ckpt_path: Path | None = None
     data: DataConfig
     wandb: WandBConfig | None = None
