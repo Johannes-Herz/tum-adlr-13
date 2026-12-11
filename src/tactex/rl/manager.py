@@ -120,7 +120,7 @@ class PolicyManager(ModuleManager[PolicyConfig]):
             return None
         return {
             "features_extractor_class": self.MODELS[cfg.model.type],
-            "features_extractor_kwargs": self._extract_kwargs(
+            "features_extractor_kwargs": self.extract_kwargs(
                 self.MODELS[cfg.model.type], cfg.model
             ),
         }
