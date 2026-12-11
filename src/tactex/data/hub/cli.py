@@ -1,7 +1,7 @@
 import argparse
 from collections.abc import Sequence
 
-from tactex.hf.manager import DatasetManager, SyncStatus
+from tactex.data.hub.manager import DatasetHub, SyncStatus
 
 
 def _print_status(status: SyncStatus) -> None:
@@ -52,7 +52,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    manager = DatasetManager(
+    manager = DatasetHub(
         repo_id=args.repo_id, local_dir=args.local_dir, revision=args.revision
     )
     patterns = {"allow_patterns": args.include, "ignore_patterns": args.exclude}
