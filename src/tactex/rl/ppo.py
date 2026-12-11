@@ -103,6 +103,11 @@ class PPOAgent:
         )
 
         if (terminateds == True).any():
+            infos["final_observation"] = next_observations
+            infos["_final_info"] = terminateds.cpu().numpy()
+            infos["final_info"] = {
+                "ground_truth": self.envs.state.occupancy_grids,
+            }
             # Reset the environment, all envs have same episode length
             next_observations, _ = self.envs.reset()
 

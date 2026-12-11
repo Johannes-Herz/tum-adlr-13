@@ -229,7 +229,7 @@ class PPOTrainer:
 
             # The normal observation already belongs to the next episode.
             finished = infos["_final_info"]
-            predictions = infos["final_observation"][finished, 2:3]
+            predictions = infos["final_observation"]["predictions"][finished]
             targets = final_info["ground_truth"][finished, None]
             self.reconstruction_metrics.update(
                 torch.as_tensor(predictions, device=self.device),
@@ -267,7 +267,7 @@ class PPOTrainer:
 
     def compute_ppo_objectives(
         self, minibatch: RolloutMinibatch
-    ) -> tuple[Tensor, dict[str, float]]:
+    ) -> tuple[Tensor, dict[str, Tensor]]:
         angle_distribution = self.agent.actor(minibatch.observations)
         values = self.agent.critic(minibatch.observations)
 
