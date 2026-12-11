@@ -1,12 +1,14 @@
 import math
 
+import numpy as np
 import torch
-from gymnasium.vector import VectorEnv
 from jaxtyping import Float
 from torch import Tensor
 
 from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
+from tactex.rl.env import TactexEnv
 from tactex.rl.networks import ActorNetwork, CriticNetwork
+from tactex.rl.observation import Observation
 
 
 class PPOAgent:
@@ -15,7 +17,7 @@ class PPOAgent:
         actor: ActorNetwork,
         critic: CriticNetwork,
         buffer: RolloutBuffer,
-        envs: VectorEnv,
+        envs: TactexEnv,
         device: str = "cpu",
     ):
 
@@ -23,15 +25,23 @@ class PPOAgent:
 
         self.actor = actor.to(self.device)
         self.critic = critic.to(self.device)
+        self.observation_keys = (
+            self.actor.observation_keys
+        )  # Assuming both actor and critic use the same keys
         self.buffer = buffer
         self.envs = envs
 
         self.step = 0
 
         observations, _ = self.envs.reset()
-        self.next_observations = torch.as_tensor(
-            observations, dtype=torch.float32, device=self.device
+        self.next_observations = self._observations_to_tensor(observations)
+
+    def _observations_to_tensor(self, observations: Observation) -> Tensor:
+        grids = np.concatenate(
+            [observations[key] for key in self.observation_keys],
+            axis=1,
         )
+        return torch.as_tensor(grids, dtype=torch.float32, device=self.device)
 
     @torch.no_grad()
     def choose_action(
@@ -67,22 +77,17 @@ class PPOAgent:
         observations = self.next_observations
         actions, log_probs, values = self.choose_action(observations)
 
+        env_action = self.envs.action_mapper.from_angles(actions.cpu().numpy())
+
         # Step the environment
         next_observations, rewards, terminateds, truncateds, infos = self.envs.step(
-            actions.cpu().numpy()
+            env_action
         )
 
         # Convert to tensors
-        next_observations = torch.as_tensor(
-            next_observations, dtype=torch.float32, device=self.device
-        )
         rewards = torch.as_tensor(rewards, dtype=torch.float32, device=self.device)
-        terminateds = torch.as_tensor(
-            terminateds, dtype=torch.float32, device=self.device
-        )
-        truncateds = torch.as_tensor(
-            truncateds, dtype=torch.float32, device=self.device
-        )
+        terminateds = torch.as_tensor(terminateds, dtype=torch.bool, device=self.device)
+        truncateds = torch.as_tensor(truncateds, dtype=torch.bool, device=self.device)
 
         if (truncateds == True).any():
             raise NotImplementedError("Truncated episodes not implemented yet.")
@@ -97,6 +102,17 @@ class PPOAgent:
             dones=terminateds,
         )
 
+        if (terminateds == True).any():
+            infos["final_observation"] = next_observations
+            infos["_final_info"] = terminateds.cpu().numpy()
+            infos["final_info"] = {
+                "ground_truth": self.envs.state.occupancy_grids,
+            }
+            # Reset the environment, all envs have same episode length
+            next_observations, _ = self.envs.reset()
+
+        # Save only observations that are needed for current PPO config as a tensor
+        next_observations = self._observations_to_tensor(next_observations)
         self.next_observations = next_observations
 
         self.step += 1

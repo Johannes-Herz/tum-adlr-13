@@ -1,0 +1,78 @@
+name: null
+seed: 42
+device: cuda
+ckpt_every: 200
+ckpt_path: null
+video_every: 100
+total_timesteps: 200000
+
+dataset:
+  source: shapenet
+  name: 
+    - "03797390"
+    - "04225987"
+  resolution: 64
+  version: 1
+  limits:
+    train: null
+    val: 100
+    test: null
+  in_memory: true
+  from_single_file: true
+
+reconstructor:
+  model:
+    type: resunet
+    checkpoint_path: reconstruction/03624134/d3w858hy/best.pt
+
+reward:
+  type: iou
+  soft: true
+  threshold: 0.5
+  empty_ray_penalty: 0.05
+  eps: 1.0e-8
+  scale: 100
+
+action:
+  type: absolute.angle #direction.vector
+
+env:
+  num_envs: 16
+  max_rays: 20
+  sb3: false
+
+# policy:
+#   type: sb3
+#   model:
+#     type: cnn
+
+algorithm:
+  type: ppo
+  sb3: false
+  checkpoint_path: null
+  learning_rate: 3.0e-4
+  n_steps: 128                # in custom ppo: num_steps_per_rollout || batch_size = n_steps * num_envs
+  ent_coef: 0.01
+
+ppo:
+  custom: true
+  epochs_per_rollout: 4
+  num_minibatches: 4          # minibatch_size = batch_size / num_minibatches
+  num_rollouts: 50
+  end_lr: 1.0e-7
+  clip_eps: 0.2
+  vf_coeff: 0.2
+  eps: 1.0e-8        # Für die Normalisierung der Advantages
+  max_grad_norm: 0.5
+  gamma: 0.99
+  gae_lambda: 0.95
+  # Curretnly, actor and critic have to have the same observation keys
+  # if you want to use different keys for actor and critic, change the PPOAgent to save the observations as "Observation" types
+  actor_observation_keys: [traversal_grids, predictions, uncertainties]
+  critic_observation_keys: [traversal_grids, predictions, uncertainties]
+
+wandb:
+  entity: tum-adlr-13
+  project: ppo_agent
+  run_id: null
+  run_name: null

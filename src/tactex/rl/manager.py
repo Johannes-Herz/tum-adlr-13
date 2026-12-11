@@ -10,9 +10,11 @@ import torch
 from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import EvalCallback
+from stable_baselines3.common.utils import configure_logger
 from stable_baselines3.common.vec_env import VecEnv, VecMonitor
 
 from tactex.configs.file import FileConfig
+from tactex.data.split import load_dataset_splits
 from tactex.manager import ModuleManager
 from tactex.reconstruction.callbacks import WandBRun
 from tactex.reconstruction.data import OccupancyGridDataset
@@ -47,6 +49,7 @@ from tactex.rl.policy import (
 )
 from tactex.rl.rewards import IoUReward, MSEReward, RewardFunction
 from tactex.rl.sb3 import TactexSB3Wrapper
+from tactex.rl.trainer import PPOTrainer
 from tactex.settings import VAL_SEED, get_settings
 
 
@@ -174,13 +177,20 @@ class DatasetManager(ModuleManager[DatasetConfig]):
         self,
         split: Literal["train", "val", "test"],
         config: DatasetConfig | None = None,
+        model_path: Path | None = None,
     ) -> OccupancyGridDataset:
         cfg: DatasetConfig = self._resolve_config(overrides=config)
+
+        category_name = cfg.name if isinstance(cfg.name, str) else "_".join(cfg.name)
+
+        if cfg.from_single_file:
+            return self._build_from_single_file(split, cfg, model_path=model_path)
+
         limit: int | None = cfg.limits.get(split, None)
         dataset_dir: Path = (
             get_settings().data_root
             / "datasets"
-            / cfg.name
+            / category_name
             / f"res{cfg.resolution:03d}"
             / f"v{cfg.version:03d}"
         )
@@ -190,6 +200,30 @@ class DatasetManager(ModuleManager[DatasetConfig]):
             in_memory=cfg.in_memory,
             limit=limit,
         )
+
+    def _build_from_single_file(
+        self,
+        split: Literal["train", "val", "test"],
+        cfg: DatasetConfig,
+        model_path: Path | None = None,
+    ) -> OccupancyGridDataset:
+        """Load a dataset from a single .npy file with corresponding split indices saved in a .npz
+        file relative to the reconstruction model path."""
+
+        train, val, test = load_dataset_splits(
+            cfg.model_dump(), model_path=model_path, split_types=split
+        )
+
+        if split == "train":
+            return train
+        elif split == "val":
+            return val
+        elif split == "test":
+            return test
+        else:
+            raise ValueError(
+                f"Unknown split type: {split}. Expected 'train', 'val', or 'test'."
+            )
 
 
 class EnvManager(ModuleManager[EnvConfig]):
@@ -393,10 +427,17 @@ class TrainManager:
             resolution=cfg.dataset.resolution, config=cfg.action
         )
         reconstructor, _ = self.reconstructor_manager.build(config=cfg.reconstructor)
+        reconstructor.to(cfg.device).eval()
         train_dataset: OccupancyGridDataset = self.dataset_manager.build(
-            split="train", config=cfg.dataset
+            split="train",
+            config=cfg.dataset,
+            model_path=cfg.reconstructor.model.checkpoint_path,
         )
-        val_dataset = self.dataset_manager.build(split="val", config=cfg.dataset)
+        val_dataset = self.dataset_manager.build(
+            split="val",
+            config=cfg.dataset,
+            model_path=cfg.reconstructor.model.checkpoint_path,
+        )
         env: TactexEnv | VecEnv = self.env_manager.build(
             dataset=train_dataset,
             reconstruction_model=reconstructor,
@@ -406,6 +447,22 @@ class TrainManager:
             resolution=cfg.dataset.resolution,
             config=cfg.env,
         )
+
+        # Return early for custom PPO, does SB3 policy and algorithm
+        if cfg.ppo is not None and cfg.ppo.custom:
+            return (
+                reward,
+                observation_mapper,
+                action_mapper,
+                reconstructor,
+                train_dataset,
+                val_dataset,
+                env,
+                None,  # eval_env
+                None,  # policy
+                None,  # algorithm
+            )
+
         eval_env: TactexEnv | VecEnv = self.env_manager.build(
             dataset=val_dataset,
             reconstruction_model=reconstructor,
@@ -415,10 +472,12 @@ class TrainManager:
             resolution=cfg.dataset.resolution,
             config=cfg.env,
         )
+
         if isinstance(eval_env, VecEnv):
             eval_env.seed(VAL_SEED)
         else:
             eval_env.reset(seed=VAL_SEED)
+
         policy: TactexPolicy | None = self.policy_manager.build(
             action_mapper=action_mapper,
             max_steps=cfg.env.max_rays,
@@ -476,6 +535,20 @@ class TrainManager:
                 policy,
                 algorithm,
             ) = self._build_modules()
+
+            if self.config.ppo is not None and self.config.ppo.custom:
+                ppo_trainer = PPOTrainer(config=self.config, envs=env)
+                run = wandb_run.run if wandb_run is not None else None
+
+                # For now, use same logger as sb3
+                logger = configure_logger(
+                    tensorboard_log=f"{get_settings().data_root / 'tensorboard'}",
+                    tb_log_name=self.config.name,
+                )
+                try:
+                    return ppo_trainer.train(wandb_run=run, logger=logger)
+                finally:
+                    logger.close()
 
             # TODO: We have to set everything to the correct device, but this is not yet implemented. For now, we just use the default device.
 

@@ -13,12 +13,12 @@ from torchmetrics import MetricCollection
 from wandb.sdk.lib.runid import generate_id
 
 import wandb
+from tactex.data.split import save_split_indices, split_indices
 from tactex.paths import category_dir, res_dir, versioned_dir
 from tactex.reconstruction.callbacks import Checkpointer, WandBRun
 from tactex.reconstruction.data import OccupancyGridDataset, build_dataloader
 from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.metrics import build_metrics, build_trackers
-from tactex.reconstruction.split import save_split_indices, split_indices
 from tactex.reconstruction.training import train
 from tactex.reconstruction.unet import UNet
 from tactex.settings import get_settings
