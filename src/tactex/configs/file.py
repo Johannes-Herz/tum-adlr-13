@@ -23,7 +23,7 @@ _DUMPERS: dict[str, Dumper] = {
 
 
 class FileConfig(BaseModel):
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+    model_config = ConfigDict(arbitrary_types_allowed=True, extra="forbid")
 
     @classmethod
     def from_file(cls, path: Path) -> Self:
