@@ -1,5 +1,6 @@
 import math
 
+import numpy as np
 import torch
 from jaxtyping import Float
 from torch import Tensor
@@ -7,6 +8,7 @@ from torch import Tensor
 from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
 from tactex.rl.env import TactexEnv
 from tactex.rl.networks import ActorNetwork, CriticNetwork
+from tactex.rl.observation import Observation
 
 
 class PPOAgent:
@@ -23,15 +25,23 @@ class PPOAgent:
 
         self.actor = actor.to(self.device)
         self.critic = critic.to(self.device)
+        self.observation_key = (
+            self.actor.observation_keys
+        )  # Assuming both actor and critic use the same keys
         self.buffer = buffer
         self.envs = envs
 
         self.step = 0
 
         observations, _ = self.envs.reset()
-        self.next_observations = torch.as_tensor(
-            observations, dtype=torch.float32, device=self.device
+        self.next_observations = self._observations_to_tensor(observations)
+
+    def _observations_to_tensor(self, observations: Observation) -> Tensor:
+        grids = np.concatenate(
+            [observations[key] for key in self.observation_keys],
+            axis=1,
         )
+        return torch.as_tensor(grids, dtype=torch.float32, device=self.device)
 
     @torch.no_grad()
     def choose_action(
@@ -71,11 +81,10 @@ class PPOAgent:
         next_observations, rewards, terminateds, truncateds, infos = self.envs.step(
             actions.cpu().numpy()
         )
+        # Save only observations that are needed for current PPO config as a tensor
+        next_observations = self._observations_to_tensor(next_observations)
 
         # Convert to tensors
-        next_observations = torch.as_tensor(
-            next_observations, dtype=torch.float32, device=self.device
-        )
         rewards = torch.as_tensor(rewards, dtype=torch.float32, device=self.device)
         terminateds = torch.as_tensor(
             terminateds, dtype=torch.float32, device=self.device
