@@ -217,7 +217,7 @@ class TrainManager:
             checkpointer_save_dir: Path = (
                 base_dir
                 / "reconstruction"
-                / self.config.data.name
+                / self.config.data.label
                 / (run_id or self.config.name)
             )
             callbacks.append(
