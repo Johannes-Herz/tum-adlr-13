@@ -10,6 +10,12 @@ from tactex.configs import (
 from tactex.configs import ModelConfig as BaseModelConfig
 from tactex.configs import TrainConfig as BaseTrainConfig
 from tactex.reconstruction.metrics import MetricName
+from tactex.reconstruction.registry import (
+    LossType,
+    LRSchedulerType,
+    ModelType,
+    OptimizerType,
+)
 
 
 class DataConfig(BaseDataConfig):
@@ -23,7 +29,7 @@ class DataConfig(BaseDataConfig):
 class ModelConfig(BaseModelConfig):
     """Configuration for the model architecture."""
 
-    type: Literal["unet", "resunet"] = Field(default="unet")
+    type: ModelType = Field(default="unet")
     in_channels: int = Field(default=3, gt=0)
     out_channels: int = Field(default=1, gt=0)
     widths: list[int] | None = Field(default=None, min_length=1)
@@ -49,7 +55,7 @@ class ModelConfig(BaseModelConfig):
 class OptimizerConfig(FileConfig):
     """Configuration for optimization and training."""
 
-    type: Literal["adam", "sgd", "adamw"] = Field(default="adam")
+    type: OptimizerType = Field(default="adam")
     lr: float = Field(default=0.001, gt=0)
     weight_decay: float = Field(default=0.0001, ge=0)
     warmup_steps: int = Field(default=0, ge=0)
@@ -59,9 +65,7 @@ class OptimizerConfig(FileConfig):
 class LRSchedulerConfig(FileConfig):
     """Configuration for learning rate scheduler."""
 
-    type: Literal["step", "reduce_on_plateau"] | None = Field(
-        default="reduce_on_plateau"
-    )
+    type: LRSchedulerType | None = Field(default="reduce_on_plateau")
     step_size: int = Field(default=10, gt=0)
     gamma: float = Field(default=0.1, gt=0)
     factor: float = Field(default=0.1, gt=0)
@@ -72,7 +76,7 @@ class LRSchedulerConfig(FileConfig):
 class LossConfig(FileConfig):
     """Configuration for the loss function."""
 
-    type: Literal["bce", "bcedice"] = Field(default="bce")
+    type: LossType = Field(default="bce")
     bce_weight: float = Field(default=0.5, gt=0)
     eps: float = Field(default=1e-8, gt=0)
 

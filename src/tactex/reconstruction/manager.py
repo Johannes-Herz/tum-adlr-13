@@ -22,22 +22,15 @@ from tactex.reconstruction.config import (
 from tactex.reconstruction.data import (
     build_dataloader,
 )
-from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.metrics import build_metrics, build_trackers
-from tactex.reconstruction.resunet import ResidualUNet
+from tactex.reconstruction.registry import LOSSES, LR_SCHEDULERS, MODELS, OPTIMIZERS
 from tactex.reconstruction.training import train
-from tactex.reconstruction.unet import UNet
 from tactex.settings import TEST_SEED, VAL_SEED, get_settings
 from tactex.training.manager import TrainManager as BaseTrainManager
 from tactex.training.wandb import WandBRun
 
 
 class ModelManager(ModuleManager[ModelConfig]):
-    MODELS: ClassVar[dict[str, type[torch.nn.Module]]] = {
-        "unet": UNet,
-        "resunet": ResidualUNet,
-    }
-
     def build(self, config: ModelConfig | None = None) -> torch.nn.Module:
         cfg: ModelConfig = self._resolve_config(config)
         checkpoint: dict | None = None
@@ -52,7 +45,7 @@ class ModelManager(ModuleManager[ModelConfig]):
             )
             cfg = ModelConfig.model_validate(checkpoint["model_config"])
 
-        model_cls: type[torch.nn.Module] = self.MODELS.get(cfg.type)
+        model_cls: type[torch.nn.Module] = MODELS.get(cfg.type)
         if model_cls is None:
             raise ValueError(f"Unsupported model type: {cfg.type}")
 
@@ -67,33 +60,22 @@ class ModelManager(ModuleManager[ModelConfig]):
 
 
 class OptimizerManager(ModuleManager[OptimizerConfig]):
-    OPTIMIZERS: ClassVar[dict[str, type[torch.optim.Optimizer]]] = {
-        "sgd": torch.optim.SGD,
-        "adam": torch.optim.Adam,
-        "adamw": torch.optim.AdamW,
-    }
-
     def build(
         self, model: torch.nn.Module, config: OptimizerConfig | None = None
     ) -> torch.optim.Optimizer:
         cfg: OptimizerConfig = self._resolve_config(config)
-        cls = self.OPTIMIZERS.get(cfg.type)
+        cls = OPTIMIZERS.get(cfg.type)
         if cls is None:
             raise ValueError(f"Unsupported optimizer type: {cfg.type}")
         return cls(model.parameters(), **self.extract_kwargs(cls, cfg))
 
 
 class LRSchedulerManager(ModuleManager[LRSchedulerConfig]):
-    SCHEDULERS: ClassVar[dict[str, type[torch.optim.lr_scheduler._LRScheduler]]] = {
-        "step": torch.optim.lr_scheduler.StepLR,
-        "reduce_on_plateau": torch.optim.lr_scheduler.ReduceLROnPlateau,
-    }
-
     def build(
         self, optimizer: torch.optim.Optimizer, config: LRSchedulerConfig | None = None
     ) -> torch.optim.lr_scheduler._LRScheduler | None:
         cfg: LRSchedulerConfig = self._resolve_config(config)
-        cls = self.SCHEDULERS.get(cfg.type)
+        cls = LR_SCHEDULERS.get(cfg.type)
         return (
             cls(optimizer, **self.extract_kwargs(cls, cfg)) if cls is not None else None
         )
@@ -162,14 +144,9 @@ class DataManager(ModuleManager[DataConfig]):
 
 
 class LossManager(ModuleManager[LossConfig]):
-    LOSSES: ClassVar[dict[str, type[torch.nn.Module]]] = {
-        "bce": torch.nn.BCEWithLogitsLoss,
-        "bcedice": BCEDiceLoss,
-    }
-
     def build(self, config: LossConfig | None = None) -> torch.nn.Module:
         cfg: LossConfig = self._resolve_config(config)
-        cls = self.LOSSES.get(cfg.type)
+        cls = LOSSES.get(cfg.type)
         if cls is None:
             raise ValueError(f"Unsupported loss type: {cfg.type}")
         return cls(**self.extract_kwargs(cls, cfg))
