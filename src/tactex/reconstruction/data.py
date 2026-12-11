@@ -1,4 +1,3 @@
-import bisect
 from pathlib import Path
 from typing import Literal
 
@@ -94,59 +93,6 @@ class OccupancyGridDataset(Dataset):
             length = self.grids.shape[0]
 
         return min(self.limit, length) if self.limit is not None else length
-
-
-class ConcatMemmap:
-    def __init__(self, paths, mmap_mode="r"):
-        self.arrays: list[np.memmap] = [np.load(p, mmap_mode=mmap_mode) for p in paths]
-        self.offsets: list[int] = np.cumsum(
-            [0] + [len(a) for a in self.arrays]
-        ).tolist()
-
-    def __len__(self):
-        return self.offsets[-1]
-
-    def __getitem__(self, idx: int) -> np.ndarray:
-        if idx < 0:
-            idx += len(self)
-        if not 0 <= idx < len(self):
-            raise IndexError(idx)
-        k: int = bisect.bisect_right(self.offsets, idx) - 1
-        return self.arrays[k][idx - self.offsets[k]]
-
-
-class ConcatOccupancyGridDataset(Dataset):
-    def __init__(
-        self,
-        roots: list[Path],
-        split: Literal["train", "val", "test"],
-        in_memory: bool = False,
-    ):
-        self.roots = roots
-        self.split = split
-        self.in_memory = in_memory
-        self.grids: np.ndarray | ConcatMemmap | None = None
-
-    def _lazy_load(self) -> np.ndarray | ConcatMemmap:
-        if self.grids is None:
-            paths = [root / f"{self.split}.npy" for root in self.roots]
-            self.grids = (
-                np.concatenate([np.load(p) for p in paths], axis=0)
-                if self.in_memory
-                else ConcatMemmap(paths, mmap_mode="r")
-            )
-        return self.grids
-
-    def __getstate__(self):
-        state = self.__dict__.copy()
-        state["grids"] = None
-        return state
-
-    def __getitem__(self, index: int) -> np.ndarray:
-        return np.array(self._lazy_load()[index], dtype=bool)
-
-    def __len__(self) -> int:
-        return len(self._lazy_load())
 
 
 class TactileCollate:
