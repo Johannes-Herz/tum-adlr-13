@@ -47,7 +47,7 @@ from tactex.rl.policy import (
     UniformRadialPolicy,
     VanDerCorputRadialPolicy,
 )
-from tactex.rl.rewards import IoUReward, MSEReward, RewardFunction
+from tactex.rl.rewards import IoUReward, MSEReward, RepeatRayPenalty, RewardFunction
 from tactex.rl.sb3 import TactexSB3Wrapper
 from tactex.rl.trainer import PPOTrainer
 from tactex.settings import VAL_SEED, get_settings
@@ -145,15 +145,24 @@ class RewardManager(ModuleManager[RewardConfig]):
         cfg: RewardConfig = self._resolve_config(overrides=config)
 
         if cfg.type == "iou":
-            return IoUReward(
+            reward = IoUReward(
                 soft=cfg.soft,
                 threshold=cfg.threshold,
                 empty_ray_penalty=cfg.empty_ray_penalty,
                 eps=cfg.eps,
             )
-        if cfg.type == "mse":
-            return MSEReward(empty_ray_penalty=cfg.empty_ray_penalty)
-        raise ValueError(f"Unknown reward type: {cfg.type}")
+        elif cfg.type == "mse":
+            reward = MSEReward(empty_ray_penalty=cfg.empty_ray_penalty)
+        else:
+            raise ValueError(f"Unknown reward type: {cfg.type}")
+
+        if cfg.repeat_ray_penalty:
+            return RepeatRayPenalty(
+                base=reward,
+                penalty=cfg.repeat_ray_penalty,
+                tolerance_deg=cfg.repeat_ray_tolerance_deg,
+            )
+        return reward
 
 
 class ActionManager(ModuleManager[ActionConfig]):
