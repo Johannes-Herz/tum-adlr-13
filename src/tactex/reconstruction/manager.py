@@ -197,9 +197,6 @@ class MetricManager(ModuleManager[MetricConfig]):
 
 
 class TrainManager(BaseTrainManager[TrainConfig]):
-    def __init__(self, config: TrainConfig):
-        super().__init__(config)
-
     def _get_callbacks(
         self, cfg: TrainConfig, run_dir: Path, run: WandBRun | None
     ) -> list:
