@@ -130,6 +130,9 @@ class TactexEnv(gym.vector.VectorEnv):
             step=0,
             max_steps=self.max_rays,
             ray_angles_deg=np.empty((len(indices), self.max_rays, 2), dtype=np.float32),
+            ray_contact_points=np.full(
+                (len(indices), self.max_rays, 2), -1, dtype=np.int32
+            ),
         )
         return self.observation_mapper.from_state(self.state), self._info()
 

@@ -34,5 +34,7 @@ type RayAnglesDeg2D = np.ndarray[tuple[int, int], np.dtype[np.float32 | np.float
 """Start and end angles in degrees for one ray per environment, shape `(B, 2)`."""
 type RayAngleHistoryDeg2D = np.ndarray[tuple[int, int, int], np.dtype[np.float32]]
 """Ray angles in degrees for an episode, shape `(B, max_steps, 2)`."""
+type RayContactHistory2D = np.ndarray[tuple[int, int, int], np.dtype[np.int32]]
+"""First contact cell per ray, shape `(B, max_steps, 2)`. Misses use `(-1, -1)`."""
 type ObservationGrid2D = np.ndarray[tuple[int, int, int], np.dtype[np.float32]]
 """Observation Grid shape (3, H, W) with free, contact and prediction channels."""
