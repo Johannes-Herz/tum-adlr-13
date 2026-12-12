@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from itertools import count
 from math import tau
 from pathlib import Path
 
@@ -11,26 +12,33 @@ from matplotlib.collections import LineCollection
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
-from tactex.rl.environment import GridEnv
+from tactex.rl.config import DatasetConfig, TrainConfig
+from tactex.rl.env import TactexEnv
+from tactex.rl.manager import ActionManager, ReconstructorManager, RewardManager
 from tactex.rl.networks import ActorNetwork
-from tactex.rl.ppo_dataclass import PPOArgs
-from tactex.rl.trainer import (
-    iter_grid_split,
-    load_unet_checkpoint,
-    make_reconstruction_callback,
-)
-from tactex.sensing.raycasting import cast, rays_from_angles, traverse
+from tactex.rl.observation import ObservationMapper
+from tactex.rl.trainer import iter_grid_split
+from tactex.sensing.raycasting import cast, traverse
+from tactex.settings import get_settings
+from tactex.typing import Ray2D
 
 NEW_RAY_COLOR = "#ff69a8"
 OLD_RAY_COLOR = "#cdf5ff"
+NUM_SHAPES = 8
 
 
 def sample_validation_grids(
     unet_path: Path,
-    dataset_config: dict | None,
+    dataset: DatasetConfig,
     grids_override: Path | None,
     rng: np.random.Generator,
 ) -> list[tuple[str, int, np.ndarray]]:
+    categories = [dataset.name] if isinstance(dataset.name, str) else dataset.name
+    dataset_config = {
+        **dataset.model_dump(),
+        "categories": categories,
+        "version": f"v{dataset.version:03d}",
+    }
     candidates = []
     for category, grid_path, grids, indices in iter_grid_split(
         unet_path, dataset_config, grids_override, split="val"
@@ -43,24 +51,26 @@ def sample_validation_grids(
         if samples_per_object < 1 or len(grids) % samples_per_object:
             raise ValueError(f"{metadata_path} does not match the grid file.")
 
-        # Pick one validation projection per object before sampling four objects.
-        shuffled = rng.permutation(indices)
+        # Pick one validation projection per object before sampling shapes.
+        shuffled = rng.permutation(indices[: dataset.limits.get("val")])
         _, first = np.unique(shuffled // samples_per_object, return_index=True)
         candidates.extend((category, int(index), grids) for index in shuffled[first])
 
-    if len(candidates) < 4:
-        raise ValueError("The validation split must contain at least four objects.")
-    return [candidates[i] for i in rng.choice(len(candidates), size=4, replace=False)]
+    if len(candidates) < NUM_SHAPES:
+        raise ValueError(
+            f"The validation split must contain at least {NUM_SHAPES} objects."
+        )
+    sampled = rng.choice(len(candidates), size=NUM_SHAPES, replace=False)
+    return [candidates[i] for i in sampled]
 
 
-def visible_ray(angles: np.ndarray, grid: np.ndarray) -> tuple[np.ndarray, bool]:
-    # Use the same raycaster as GridEnv to find this ray's first contact,
+def visible_ray(rays: Ray2D, grid: np.ndarray) -> tuple[np.ndarray, bool]:
+    # Use the same raycaster as TactexEnv to find this ray's first contact,
     # including contacts on cells that an earlier ray already discovered.
-    rays = rays_from_angles(angles[None, None], grid.shape[0], inscribed=True)
     traversals = traverse(rays, grid.shape[0])
     occupied = cast(grid[None], traversals, np.ones((1, 1), dtype=np.int64))[0, 0]
     contacts = np.argwhere(occupied)
-    segment = rays[0, 0]
+    segment = rays[0, 0].copy()
     if contacts.size:
         # Grid cells span integer boundaries. Draw the marker at the cell center.
         segment[1] = contacts[0] + 0.5
@@ -70,29 +80,35 @@ def visible_ray(angles: np.ndarray, grid: np.ndarray) -> tuple[np.ndarray, bool]
 @torch.inference_mode()
 def draw_predictions(
     axes: np.ndarray,
-    env: GridEnv,
+    env: TactexEnv,
     actor: ActorNetwork,
     device: torch.device,
+    grid_index: int,
 ) -> None:
-    observation, _ = env.reset()
-    extent = (0, env.grid_size, 0, env.grid_size)
+    observation, _ = env.reset(indices=np.array([grid_index]))
+    target = env.state.occupancy_grids[0]
+    extent = (0, env.resolution, 0, env.resolution)
     segments = []
     hits = []
     for ray in range(1, env.max_rays + 1):
         # Choose each ray from the evidence that the earlier rays revealed.
-        obs = torch.as_tensor(observation, dtype=torch.float32, device=device)
-        action = actor(obs.unsqueeze(0)).sample()[0].remainder(tau)
-        angles = action.cpu().numpy()
-        segment, hit = visible_ray(angles, env.gt_grid)
+        grids = np.concatenate(
+            [observation[key] for key in actor.observation_keys], axis=1
+        )
+        obs = torch.as_tensor(grids, dtype=torch.float32, device=device)
+        angles = actor(obs).sample().remainder(tau).cpu().numpy()
+        action = env.action_mapper.from_angles(angles)
+        segment, hit = visible_ray(env.action_mapper.to_rays(action), target)
         segments.append(segment)
         if hit:
             hits.append(segment[1])
-        observation, _, _, _, info = env.step(angles)
+        observation, _, _, _, _ = env.step(action)
 
         if ray % 4 == 0:
             ax = axes[ray // 4 - 1]
+            prediction = observation["predictions"][0, 0]
             ax.imshow(
-                env.prediction.T,
+                prediction.T,
                 cmap="viridis",
                 vmin=0,
                 vmax=1,
@@ -120,76 +136,97 @@ def draw_predictions(
                     linewidths=0.65,
                     zorder=3,
                 )
-            ax.set_xlabel(f"IoU {info['iou']:.2f}", fontsize=9)
+            occupied = prediction > 0.5
+            union = np.count_nonzero(occupied | target)
+            iou = np.count_nonzero(occupied & target) / union if union else 0.0
+            ax.set_xlabel(f"IoU {iou:.2f}", fontsize=9)
 
     # Same orientation and intensity scale as the prediction columns.
-    axes[-1].imshow(env.gt_grid.T, cmap="viridis", vmin=0, vmax=1, origin="lower")
+    axes[-1].imshow(target.T, cmap="viridis", vmin=0, vmax=1, origin="lower")
 
 
 def main() -> None:
-    defaults = PPOArgs()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--actor-path", type=Path, default=Path("ppo_actor.pt"))
-    parser.add_argument("--grids-path", type=Path, default=defaults.grids_path)
+    parser.add_argument("--config", type=Path, default=Path("configs/ppo.yaml"))
+    actor_source = parser.add_mutually_exclusive_group(required=True)
+    actor_source.add_argument(
+        "--run-name", help="Run directory name in models/ppo_custom."
+    )
+    actor_source.add_argument("--actor-path", type=Path)
+    parser.add_argument("--grids-path", type=Path)
     parser.add_argument(
         "--unet-path",
         "--unet-checkpoint-path",
         type=Path,
-        default=Path(defaults.unet_path),
     )
-    parser.add_argument("--output", type=Path, default=Path("ppo_progression.png"))
-    parser.add_argument("--max-rays", type=int, default=defaults.max_episode_steps)
-    parser.add_argument("--seed", type=int, default=defaults.seed)
-    parser.add_argument("--device", default=defaults.device)
+    parser.add_argument("--max-rays", type=int)
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--device")
     args = parser.parse_args()
-    if args.max_rays < 4 or args.max_rays % 4:
+    config = TrainConfig.from_file(args.config)
+    if config.ppo is None:
+        parser.error("The training config must specify PPO actor observation keys.")
+    max_rays = config.env.max_rays if args.max_rays is None else args.max_rays
+    if max_rays < 4 or max_rays % 4:
         parser.error("--max-rays must be a positive multiple of 4.")
 
-    device = torch.device(args.device)
-    torch.manual_seed(args.seed)
-    unet_path = args.unet_path.expanduser()
-    unet_checkpoint = load_unet_checkpoint(unet_path)
+    device = torch.device(args.device or config.device)
+    seed = config.seed if args.seed is None else args.seed
+    # torch.manual_seed(seed)
+    models_root = get_settings().models_root
+    if args.unet_path is not None:
+        unet_path = args.unet_path.expanduser().resolve()
+    else:
+        unet_path = config.reconstructor.model.checkpoint_path
+        if unet_path is None:
+            parser.error(
+                "Specify a reconstruction checkpoint in the config or with --unet-path."
+            )
+        unet_path = models_root / unet_path.expanduser()
+    config.reconstructor.model.checkpoint_path = unet_path
+    actor_path = (
+        args.actor_path or models_root / "ppo_custom" / args.run_name / "ppo_actor.pt"
+    ).expanduser()
     grids_override = args.grids_path.expanduser() if args.grids_path else None
     selected_grids = sample_validation_grids(
         unet_path,
-        unet_checkpoint.get("config", {}).get("dataset"),
+        config.dataset,
         grids_override,
-        np.random.default_rng(args.seed),
+        np.random.default_rng(),
     )
 
-    checkpoint = torch.load(
-        args.actor_path.expanduser(), map_location="cpu", weights_only=True
+    resolution = config.dataset.resolution
+    reconstructor, _ = ReconstructorManager(config.reconstructor).build()
+    env = TactexEnv(
+        num_envs=1,
+        dataset=np.stack([grids[index] for _, index, grids in selected_grids]),
+        reconstruction_model=reconstructor.to(device),
+        max_rays=max_rays,
+        reward_function=RewardManager(config.reward).build(),
+        action_mapper=ActionManager(config.action).build(resolution=resolution),
+        observation_mapper=ObservationMapper(resolution),
+        resolution=resolution,
     )
-    weights = checkpoint["model_state_dict"]
-    actor = ActorNetwork(in_channels=checkpoint["in_channels"])
-    actor.load_state_dict(weights)
+    checkpoint = torch.load(actor_path, map_location="cpu", weights_only=True)
+    actor = ActorNetwork(
+        env.single_observation_space, config.ppo.actor_observation_keys
+    )
+    actor.load_state_dict(checkpoint["model_state_dict"])
     actor.to(device).eval()
 
-    predict_batch = make_reconstruction_callback(
-        unet_path, device, checkpoint=unet_checkpoint
-    )
-
-    def predict_single(evidence: np.ndarray) -> np.ndarray:
-        return predict_batch(evidence[None])[0]
-
-    columns = args.max_rays // 4 + 1
-    figure = Figure(figsize=(2.25 * columns, 9.0), layout="constrained")
-    axes = figure.subplots(nrows=4, ncols=columns)
-    for row, (category, index, grids) in enumerate(selected_grids):
-        # A singleton dataset fixes the episode to this sampled grid.
-        env = GridEnv(
-            grids[index : index + 1],
-            max_rays=args.max_rays,
-            reconstruction=predict_single,
-        )
-        draw_predictions(axes[row], env, actor, device)
-        env.close()
+    columns = max_rays // 4 + 1
+    rows = len(selected_grids)
+    figure = Figure(figsize=(2.25 * columns, 2.25 * rows), layout="constrained")
+    axes = figure.subplots(nrows=rows, ncols=columns)
+    for row, (category, index, _) in enumerate(selected_grids):
+        draw_predictions(axes[row], env, actor, device, grid_index=row)
         axes[row, 0].set_ylabel(f"{category}\nGrid {index}")
         for ax in axes[row]:
             ax.set_xticks([])
             ax.set_yticks([])
+    env.close()
 
-    for column, rays in enumerate(range(4, args.max_rays + 1, 4)):
+    for column, rays in enumerate(range(4, max_rays + 1, 4)):
         axes[0, column].set_title(f"After {rays} rays")
     axes[0, -1].set_title("Ground truth")
     figure.legend(
@@ -220,9 +257,15 @@ def main() -> None:
         label="Predicted occupancy probability",
     )
 
-    output = args.output.expanduser()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(output, dpi=160)
+    for number in count(1):
+        output = actor_path.parent / f"ppo_progression_{number:03d}.png"
+        try:
+            file = output.open("xb")
+        except FileExistsError:
+            continue
+        with file:
+            figure.savefig(file, format="png", dpi=160)
+        break
     grids_drawn = [(category, index) for category, index, _ in selected_grids]
     print(f"Saved {output} (validation grids: {grids_drawn})")
 

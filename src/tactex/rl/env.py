@@ -82,6 +82,12 @@ class TactexEnv(gym.vector.VectorEnv):
             traversal_grids=self.state.traversal_grids
         )
 
+        endpoints = rays - self.resolution / 2
+        angles_deg = np.degrees(np.arctan2(endpoints[..., 1], endpoints[..., 0]))
+        self.state.ray_angles_deg = np.concatenate(
+            [self.state.ray_angles_deg, angles_deg], axis=1
+        )
+
         reward: np.ndarray = self.reward_function(
             prev_state=prev_state, next_state=self.state
         )
@@ -128,6 +134,7 @@ class TactexEnv(gym.vector.VectorEnv):
             predictions,
             step=0,
             max_steps=self.max_rays,
+            ray_angles_deg=np.empty((len(indices), 0, 2)),
         )
         return self.observation_mapper.from_state(self.state), self._info()
 

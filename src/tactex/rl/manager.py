@@ -150,6 +150,10 @@ class RewardManager(ModuleManager[RewardConfig]):
                 threshold=cfg.threshold,
                 empty_ray_penalty=cfg.empty_ray_penalty,
                 eps=cfg.eps,
+                repeat_ray_penalty=cfg.repeat_ray_penalty,
+                repeat_ray_tolerance_deg=cfg.repeat_ray_tolerance_deg,
+                nearby_contact_penalty=cfg.nearby_contact_penalty,
+                nearby_contact_radius_cells=cfg.nearby_contact_radius_cells,
             )
         if cfg.type == "mse":
             return MSEReward(empty_ray_penalty=cfg.empty_ray_penalty)

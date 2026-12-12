@@ -42,11 +42,19 @@ class IoUReward(RewardFunction):
         threshold: float = 0.5,
         empty_ray_penalty: float = 0.01,
         eps: float = 1e-6,
+        repeat_ray_penalty: float = 0.0,
+        repeat_ray_tolerance_deg: float = 5.0,
+        nearby_contact_penalty: float = 0.0,
+        nearby_contact_radius_cells: float = 3.0,
     ):
         self.soft: bool = soft
         self.threshold: float = threshold
         self.empty_ray_penalty: float = empty_ray_penalty
         self.eps: float = eps
+        self.repeat_ray_penalty = repeat_ray_penalty
+        self.repeat_ray_tolerance_deg = repeat_ray_tolerance_deg
+        self.nearby_contact_penalty = nearby_contact_penalty
+        self.nearby_contact_radius_cells = nearby_contact_radius_cells
 
     def iou(self, pred: np.ndarray, gt: np.ndarray) -> np.ndarray:
         if not self.soft:
@@ -69,6 +77,29 @@ class IoUReward(RewardFunction):
             prev_state.traversal_grids[:, 2] & ~next_state.traversal_grids[:, 2]
         ).any(axis=(1, 2))
         reward = np.where(newly_observed, reward, reward - self.empty_ray_penalty)
+
+        angles = next_state.ray_angles_deg
+        if self.repeat_ray_penalty and angles is not None and angles.shape[1] > 1:
+            delta = angles[:, -1:] - angles[:, :-1]
+            distance = np.abs((delta + 180.0) % 360.0 - 180.0)
+            # Allow for float32 rounding when the action is converted into a ray.
+            close = distance <= self.repeat_ray_tolerance_deg + 1e-4
+            repeat_count = close.all(axis=-1).sum(axis=-1)
+            reward -= self.repeat_ray_penalty * repeat_count
+
+        contacts = next_state.ray_contact_points
+        if (
+            self.nearby_contact_penalty
+            and contacts is not None
+            and contacts.shape[1] > 1
+        ):
+            current, previous = contacts[:, -1:], contacts[:, :-1]
+            distances = np.linalg.norm(current - previous, axis=-1)
+            nearby = (current[..., 0] >= 0) & (previous[..., 0] >= 0) & (
+                distances <= self.nearby_contact_radius_cells
+            )
+            reward -= self.nearby_contact_penalty * nearby.sum(axis=-1)
+
         return reward.astype(np.float32)
 
 
