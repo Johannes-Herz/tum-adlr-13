@@ -32,6 +32,8 @@ reward:
   empty_ray_penalty: 0.05
   repeat_ray_penalty: 0.03
   repeat_ray_tolerance_deg: 15.0
+  near_contact_penalty: 0.015
+  near_contact_threshold: 5.0     # Radius in pixels around contact point
   eps: 1.0e-8
   scale: 100
 
