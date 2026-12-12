@@ -36,6 +36,10 @@ class RewardConfig(FileConfig):
     soft: bool = Field(default=True)
     threshold: float | None = Field(default=None, gt=0, lt=1)
     empty_ray_penalty: float | None = Field(default=None, ge=0)
+    repeat_ray_penalty: float = Field(default=0.0, ge=0)
+    repeat_ray_tolerance_deg: float = Field(default=10.0, ge=0, le=180)
+    near_contact_penalty: float = Field(default=0.0, ge=0)
+    near_contact_threshold: float = Field(default=5.0, ge=0)
     eps: float = Field(default=1e-8, gt=0)
     scale: float = Field(default=1.0, gt=0)
 
@@ -214,6 +218,12 @@ class TrainConfig(FileConfig):
     @model_validator(mode="after")
     def _default_name(self) -> Self:
         if not self.name:
-            timestamp: str = datetime.now().strftime("%Y%m%d_%H%M")
-            self.name: str = f"{self.policy.type}_{self.algorithm.type}_{self.dataset.name}_res{self.dataset.resolution}_{timestamp}"
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+            policy_type = (
+                "custom_ppo" if self.ppo and self.ppo.custom else self.policy.type
+            )
+            self.name = (
+                f"{policy_type}_{self.algorithm.type}_{self.dataset.name}"
+                f"_res{self.dataset.resolution}_{timestamp}"
+            )
         return self

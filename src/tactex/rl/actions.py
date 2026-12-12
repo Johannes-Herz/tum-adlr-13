@@ -4,7 +4,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium.spaces.utils import flatdim
 
-from tactex.typing import Ray2D
+from tactex.typing import Ray2D, RayAnglesRad2D
 
 type ContinuousAction = np.ndarray[tuple[int, 2], np.dtype[np.float32]]
 type DiscreteAction = np.ndarray[tuple[int, 2], np.dtype[np.int32]]
@@ -17,10 +17,14 @@ class ActionMapper[TAction: Action](ABC):
     def space(self) -> gym.Space: ...
 
     @abstractmethod
+    def to_angles(self, action: TAction) -> RayAnglesRad2D:
+        """Return absolute start and end angles in radians, shape (B, 2)."""
+
+    @abstractmethod
     def to_rays(self, action: TAction) -> Ray2D: ...
 
     @abstractmethod
-    def from_angles(self, angles: np.ndarray) -> TAction: ...
+    def from_angles(self, angles: RayAnglesRad2D) -> TAction: ...
 
     @property
     def dim(self) -> int:
@@ -34,6 +38,9 @@ class AbsoluteAngleActionMapper(ActionMapper[ContinuousAction]):
     @property
     def space(self) -> gym.spaces.Box:
         return gym.spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
+
+    def to_angles(self, action: ContinuousAction) -> RayAnglesRad2D:
+        return (action + 1.0) * np.pi
 
     def to_rays(self, action: ContinuousAction) -> Ray2D:
         angles: np.ndarray = (action + 1.0) * np.pi
@@ -62,7 +69,7 @@ class AbsoluteAngleActionMapper(ActionMapper[ContinuousAction]):
         rays: Ray2D = np.stack([start, end], axis=-2)
         return rays[:, None, ...]
 
-    def from_angles(self, angles: np.ndarray) -> ContinuousAction:
+    def from_angles(self, angles: RayAnglesRad2D) -> ContinuousAction:
         v0: np.ndarray = (angles[:, 0] % (2 * np.pi)) / np.pi - 1.0
         v1: np.ndarray = (angles[:, 1] % (2 * np.pi)) / np.pi - 1.0
         return np.stack([v0, v1], axis=-1).astype(np.float32)
@@ -75,6 +82,11 @@ class RelativeAngleActionMapper(ActionMapper[ContinuousAction]):
     @property
     def space(self) -> gym.spaces.Box:
         return gym.spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
+
+    def to_angles(self, action: ContinuousAction) -> RayAnglesRad2D:
+        angles = (action + 1.0) * np.pi
+        angles[:, 1] += angles[:, 0]
+        return angles
 
     def to_rays(self, action: ContinuousAction) -> Ray2D:
         angles: np.ndarray = (action + 1.0) * np.pi
@@ -103,7 +115,7 @@ class RelativeAngleActionMapper(ActionMapper[ContinuousAction]):
         rays: Ray2D = np.stack([start, end], axis=-2)
         return rays[:, None, ...]
 
-    def from_angles(self, angles: np.ndarray) -> ContinuousAction:
+    def from_angles(self, angles: RayAnglesRad2D) -> ContinuousAction:
         v0: np.ndarray = (angles[:, 0] % (2 * np.pi)) / np.pi - 1.0
         v1: np.ndarray = ((angles[:, 1] - angles[:, 0]) % (2 * np.pi)) / np.pi - 1.0
         return np.stack([v0, v1], axis=-1).astype(np.float32)
@@ -116,6 +128,9 @@ class DirectionVectorActionMapper(ActionMapper[ContinuousAction]):
     @property
     def space(self) -> gym.spaces.Box:
         return gym.spaces.Box(low=-1.0, high=1.0, shape=(4,), dtype=np.float32)
+
+    def to_angles(self, action: ContinuousAction) -> RayAnglesRad2D:
+        return np.arctan2(action[:, 1::2], action[:, ::2])
 
     def to_rays(self, action: ContinuousAction) -> Ray2D:
         theta_start: np.ndarray = np.arctan2(action[..., 1], action[..., 0])
@@ -136,7 +151,7 @@ class DirectionVectorActionMapper(ActionMapper[ContinuousAction]):
         )
         return np.stack([start, end], axis=-2)[:, None, ...]
 
-    def from_angles(self, angles: np.ndarray) -> ContinuousAction:
+    def from_angles(self, angles: RayAnglesRad2D) -> ContinuousAction:
         return np.stack(
             [
                 np.cos(angles[:, 0]),

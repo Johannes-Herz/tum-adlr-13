@@ -16,6 +16,45 @@ class RewardFunction(ABC):
         return self.compute(prev_state, next_state)
 
 
+class RepeatRayPenalty(RewardFunction):
+    """
+    Penalty for repeating rays that are too close to previous rays, defined via tolerance in degrees.
+    Penalty is given per ray that is repeated, and is applied to the reward computed by the base reward function.
+    """
+
+    def __init__(self, base: RewardFunction, penalty: float, tolerance_deg: float):
+        self.base = base
+        self.penalty = penalty
+        self.tolerance_deg = tolerance_deg
+
+    def compute(self, prev_state: TactexState, next_state: TactexState) -> Reward:
+        reward = self.base(prev_state, next_state)
+        angles = next_state.ray_angles_deg[:, : next_state.step, :]
+        delta = angles[:, -1:] - angles[:, :-1]
+        distance = np.abs((delta + 180) % 360 - 180)
+        repeats = (distance <= self.tolerance_deg).all(axis=-1)
+        reward -= self.penalty * repeats.sum(axis=1)
+        return reward
+
+
+class NearContactPenalty(RewardFunction):
+    """Penalize each previous contact within the given radius in grid cells."""
+
+    def __init__(self, base: RewardFunction, penalty: float, threshold: float):
+        self.base = base
+        self.penalty = penalty
+        self.threshold = threshold
+
+    def compute(self, prev_state: TactexState, next_state: TactexState) -> Reward:
+        reward = self.base(prev_state, next_state)
+        contacts = next_state.ray_contact_points[:, : next_state.step, :]
+        valid = contacts[:, :, 0] >= 0
+        distance = np.linalg.norm(contacts[:, -1:] - contacts[:, :-1], axis=-1)
+        near = valid[:, -1:] & valid[:, :-1] & (distance <= self.threshold)
+        reward -= self.penalty * near.sum(axis=1)
+        return reward
+
+
 class MSEReward(RewardFunction):
     def __init__(self, empty_ray_penalty: float = 0.01):
         self.empty_ray_penalty: float = empty_ray_penalty
