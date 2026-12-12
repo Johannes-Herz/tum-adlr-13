@@ -36,6 +36,8 @@ class RewardConfig(FileConfig):
     soft: bool = Field(default=True)
     threshold: float | None = Field(default=None, gt=0, lt=1)
     empty_ray_penalty: float | None = Field(default=None, ge=0)
+    repeat_ray_penalty: float = Field(default=0.0, ge=0)
+    repeat_ray_tolerance_deg: float = Field(default=10.0, ge=0, le=180)
     eps: float = Field(default=1e-8, gt=0)
     scale: float = Field(default=1.0, gt=0)
 

@@ -8,12 +8,39 @@ type Reward = np.ndarray[tuple[int], np.dtype[np.float32]]
 
 
 class RewardFunction(ABC):
+    requires_ray_history = False
+
     @abstractmethod
     def compute(self, prev_state: TactexState, next_state: TactexState) -> Reward:
         pass
 
     def __call__(self, prev_state: TactexState, next_state: TactexState) -> Reward:
         return self.compute(prev_state, next_state)
+
+
+class RepeatRayPenalty(RewardFunction):
+    """
+    Penalty for repeating rays that are too close to previous rays, defined via tolerance in degrees.
+    Penalty is given per ray that is repeated, and is applied to the reward computed by the base reward function.
+    """
+
+    requires_ray_history = True
+
+    def __init__(self, base: RewardFunction, penalty: float, tolerance_deg: float):
+        self.base = base
+        self.penalty = penalty
+        self.tolerance_deg = tolerance_deg
+
+    def compute(self, prev_state: TactexState, next_state: TactexState) -> Reward:
+        reward = self.base(prev_state, next_state)
+        angles = next_state.ray_angles_deg
+        assert angles is not None
+        delta = angles[:, -1:] - angles[:, :-1]
+        distance = np.abs((delta + 180) % 360 - 180)
+        # Allow for float32 rounding when mapping actions to rays.
+        repeats = (distance <= self.tolerance_deg + 1e-4).all(axis=-1)
+        reward -= self.penalty * repeats.sum(axis=1)
+        return reward
 
 
 class MSEReward(RewardFunction):
