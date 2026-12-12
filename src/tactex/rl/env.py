@@ -77,7 +77,8 @@ class TactexEnv(gym.vector.VectorEnv):
         )
 
         prev_state: TactexState = self.state.copy()
-        self.state.update(traversal_grids=traversal_grids)
+        angles_deg = np.degrees(self.action_mapper.to_angles(action))
+        self.state.update(traversal_grids=traversal_grids, angles_deg=angles_deg)
         self.state.predictions = self._reconstruct(
             traversal_grids=self.state.traversal_grids
         )
@@ -128,6 +129,7 @@ class TactexEnv(gym.vector.VectorEnv):
             predictions,
             step=0,
             max_steps=self.max_rays,
+            ray_angles_deg=np.empty((len(indices), self.max_rays, 2), dtype=np.float32),
         )
         return self.observation_mapper.from_state(self.state), self._info()
 
