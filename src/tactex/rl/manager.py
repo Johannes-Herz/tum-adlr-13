@@ -47,7 +47,13 @@ from tactex.rl.policy import (
     UniformRadialPolicy,
     VanDerCorputRadialPolicy,
 )
-from tactex.rl.rewards import IoUReward, MSEReward, RepeatRayPenalty, RewardFunction
+from tactex.rl.rewards import (
+    IoUReward,
+    MSEReward,
+    NearContactPenalty,
+    RepeatRayPenalty,
+    RewardFunction,
+)
 from tactex.rl.sb3 import TactexSB3Wrapper
 from tactex.rl.trainer import PPOTrainer
 from tactex.settings import VAL_SEED, get_settings
@@ -157,10 +163,16 @@ class RewardManager(ModuleManager[RewardConfig]):
             raise ValueError(f"Unknown reward type: {cfg.type}")
 
         if cfg.repeat_ray_penalty:
-            return RepeatRayPenalty(
+            reward = RepeatRayPenalty(
                 base=reward,
                 penalty=cfg.repeat_ray_penalty,
                 tolerance_deg=cfg.repeat_ray_tolerance_deg,
+            )
+        if cfg.near_contact_penalty:
+            reward = NearContactPenalty(
+                base=reward,
+                penalty=cfg.near_contact_penalty,
+                threshold=cfg.near_contact_threshold,
             )
         return reward
 
