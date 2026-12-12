@@ -145,7 +145,7 @@ class TrainConfig(BaseTrainConfig):
     video_every: int = Field(default=1_000, gt=0)
     total_timesteps: int = Field(default=100_000, gt=0)
 
-    data: DataConfig
+    data: DatasetConfig = Field(default_factory=DatasetConfig)
     reconstructor: ReconstructorConfig = Field(default_factory=ReconstructorConfig)
     reward: RewardConfig = Field(default_factory=RewardConfig)
     action: ActionConfig = Field(default_factory=ActionConfig)
