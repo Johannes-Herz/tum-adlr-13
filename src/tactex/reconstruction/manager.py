@@ -116,11 +116,9 @@ class DataManager(ModuleManager[DataConfig]):
         cls,
         dataset: ConcatDataset | Dataset,
         cfg: DataConfig,
+        seed: int,
         split: Literal["train", "val", "test"] = "train",
     ) -> torch.utils.data.DataLoader:
-        seed: int = (
-            VAL_SEED if split == "val" else TEST_SEED if split == "test" else None
-        )
         return build_dataloader(
             dataset=dataset,
             batch_size=cfg.batch_size,
@@ -131,6 +129,7 @@ class DataManager(ModuleManager[DataConfig]):
             seed=seed,
             num_workers=cfg.num_workers,
             optimized=True,
+            per_process=(split == "train"),
         )
 
     def _get_dataset(
@@ -154,6 +153,7 @@ class DataManager(ModuleManager[DataConfig]):
 
     def build(
         self,
+        seed: int,
         splits: tuple[Literal["train", "val", "test"], ...] | None = (
             "train",
             "val",
@@ -162,8 +162,15 @@ class DataManager(ModuleManager[DataConfig]):
         config: DataConfig | None = None,
     ) -> tuple:
         cfg: DataConfig = self._resolve_config(config)
+        seeds: dict[Literal["train", "val", "test"], int | None] = {
+            "train": seed,
+            "val": VAL_SEED,
+            "test": TEST_SEED,
+        }
         return tuple(
-            self._build_dataloader(self._get_dataset(cfg, split), cfg=cfg, split=split)
+            self._build_dataloader(
+                self._get_dataset(cfg, split), cfg=cfg, seed=seeds[split], split=split
+            )
             for split in splits
         )
 
@@ -222,8 +229,9 @@ class TrainManager(BaseTrainManager[TrainConfig]):
     def _build_modules(self, cfg: TrainConfig) -> tuple:
         model: torch.nn.Module = ModelManager(cfg.model).build()
         train_dataloader, val_dataloader = DataManager(cfg.data).build(
-            splits=("train", "val")
+            splits=("train", "val"), seed=cfg.seed
         )
+        # val_dataloader = list(val_dataloader) # Note: Activate this to fix casted rays -> how can we make this better?
         loss_fn: torch.nn.Module = LossManager(cfg.loss).build()
         optimizer: torch.optim.Optimizer = OptimizerManager(cfg.optimizer).build(
             model=model

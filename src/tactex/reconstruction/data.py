@@ -128,21 +128,38 @@ class TactileCollate:
 
 
 class OptimizedTactileCollate:
-    def __init__(self, resolution: int, max_rays: int, seed: int | None = None):
+    def __init__(
+        self, resolution: int, max_rays: int, seed: int, per_process: bool = True
+    ):
         self.resolution: int = resolution
         self.max_rays: int = max_rays
-        self.seed: int | None = seed
-        self.rng: np.random.Generator = np.random.default_rng(seed=seed)
+        self.seed: int = seed
+        self.per_process: bool = per_process
+        self._rng: np.random.Generator | None = None
+        self._rng_key: int | None = None
+
+    def _get_rng(self) -> np.random.Generator:
+        if not self.per_process:
+            if self._rng is None:
+                self._rng = np.random.default_rng(self.seed)
+            return self._rng
+        key = torch.initial_seed()
+        if key != self._rng_key:
+            self._rng = np.random.default_rng([self.seed, key % 2**32])
+            self._rng_key = key
+        return self._rng
 
     @timed()
     def __call__(self, batch) -> tuple[torch.Tensor, torch.Tensor]:
+        rng = self._get_rng()
+
         if isinstance(batch[0], (tuple, list)):
             batch = [b[0] for b in batch]
         batch: OccupancyGrid2D = np.stack(batch, axis=0)
         B, _, _ = batch.shape
-        num_rays: np.ndarray = self.rng.integers(low=1, high=self.max_rays, size=(B, 1))
+        num_rays: np.ndarray = rng.integers(low=1, high=self.max_rays, size=(B, 1))
         traversal_grids: TraversalGrid2D = sample_and_cast_dda(
-            occupancy_grids=batch, num_rays=num_rays, rng=self.rng
+            occupancy_grids=batch, num_rays=num_rays, rng=rng
         )
         x = torch.from_numpy(traversal_grids).bool()  # (B, 3, H, W)
         y = torch.from_numpy(batch[:, None]).bool()  # (B, 1, H, W)
@@ -156,12 +173,15 @@ def build_dataloader(
     resolution: int,
     max_rays: int,
     name: str,
-    seed: int | None,
+    seed: int,
     num_workers: int = 0,
     optimized: bool = False,
+    per_process: bool = False,
 ) -> DataLoader:
     collate_fn = (
-        OptimizedTactileCollate(resolution=resolution, max_rays=max_rays, seed=seed)
+        OptimizedTactileCollate(
+            resolution=resolution, max_rays=max_rays, seed=seed, per_process=per_process
+        )
         if optimized
         else TactileCollate(resolution=resolution, max_rays=max_rays, seed=seed)
     )
