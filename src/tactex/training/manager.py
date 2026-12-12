@@ -79,7 +79,7 @@ class TrainManager[TConfig: TrainConfig](ABC):
         with WandBRun(sync_tensorboard=self.SYNC_TENSORBOARD) as run:
             try:
                 cfg: TConfig = self.config.with_overrides(dict(run.run.config))
-            except TypeError as e:
+            except (TypeError, ValueError) as e:
                 run.skip(f"Invalid sweep config: {e}")
                 return
             run.run.config.update(cfg.model_dump(mode="json"), allow_val_change=False)

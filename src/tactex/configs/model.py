@@ -7,4 +7,4 @@ from tactex.configs.file import FileConfig
 
 class ModelConfig(FileConfig):
     type: str
-    ckpt_path: Path | None = Field(default=None)
+    ckpt_path: str | Path | None = Field(default=None)

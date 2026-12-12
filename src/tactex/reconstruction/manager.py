@@ -9,7 +9,12 @@ from torchmetrics import MetricCollection
 
 from tactex.data.datasets import build_dataset
 from tactex.manager import ModuleManager
-from tactex.reconstruction.callbacks import Checkpointer, EarlyStopping, WandBLogger
+from tactex.reconstruction.callbacks import (
+    Checkpointer,
+    EarlyStopping,
+    TrainState,
+    WandBLogger,
+)
 from tactex.reconstruction.config import (
     DataConfig,
     LossConfig,
@@ -35,11 +40,7 @@ class ModelManager(ModuleManager[ModelConfig]):
         cfg: ModelConfig = self._resolve_config(config)
         checkpoint: dict | None = None
         if cfg.ckpt_path is not None:
-            ckpt_path: Path = (
-                cfg.ckpt_path
-                if cfg.ckpt_path.is_absolute()
-                else get_settings().models_root / cfg.ckpt_path
-            )
+            ckpt_path: Path = self._resolve_checkpoint(cfg.ckpt_path)
             checkpoint: dict = torch.load(
                 f=ckpt_path, map_location="cpu", weights_only=False
             )
@@ -58,7 +59,7 @@ class ModelManager(ModuleManager[ModelConfig]):
             model.load_state_dict(checkpoint["model_state_dict"])
         return model
 
-    @classmethod
+    @staticmethod
     def _resolve_checkpoint(path: str | Path) -> Path:
         WANDB_PREFIX: str = "wandb://"
         if isinstance(path, str) and path.startswith(WANDB_PREFIX):
@@ -74,11 +75,13 @@ class ModelManager(ModuleManager[ModelConfig]):
             ).download(root=str(target))
             return target / f"{alias}.pt"
         path = Path(path)
+        if not path.is_absolute():
+            path = get_settings().models_root / path
+
         if not path.exists():
             raise FileNotFoundError(f"Checkpoint path does not exist: {path}")
-        if path.is_absolute():
-            return path
-        return get_settings().models_root / path
+
+        return path
 
 
 class OptimizerManager(ModuleManager[OptimizerConfig]):
@@ -194,6 +197,16 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         self, cfg: TrainConfig, run_dir: Path, run: WandBRun | None
     ) -> list:
         callbacks: list = []
+        if run is not None:
+            callbacks.append(WandBLogger())
+        if cfg.early_stopping_patience is not None:
+            callbacks.append(
+                EarlyStopping(
+                    patience=cfg.early_stopping_patience,
+                    metric=cfg.early_stopping_metric,
+                    mode=cfg.early_stopping_mode,
+                )
+            )
         if cfg.ckpt_every > 0:
             callbacks.append(
                 Checkpointer(
@@ -204,26 +217,23 @@ class TrainManager(BaseTrainManager[TrainConfig]):
                     save_to_wandb=run is not None,
                 )
             )
-        if cfg.early_stopping_patience is not None:
-            callbacks.append(
-                EarlyStopping(
-                    patience=cfg.early_stopping_patience,
-                    metric=cfg.early_stopping_metric,
-                    mode=cfg.early_stopping_mode,
-                )
-            )
-        if run is not None:
-            callbacks.append(WandBLogger())
         return callbacks
 
     def _build_modules(self, cfg: TrainConfig) -> tuple:
-        model = ModelManager(cfg.model).build()
+        model: torch.nn.Module = ModelManager(cfg.model).build()
         train_dataloader, val_dataloader = DataManager(cfg.data).build(
             splits=("train", "val")
         )
-        loss_fn = LossManager(cfg.loss).build()
-        optimizer = OptimizerManager(cfg.optimizer).build(model=model)
-        lr_scheduler = LRSchedulerManager(cfg.lr_scheduler).build(optimizer=optimizer)
+        loss_fn: torch.nn.Module = LossManager(cfg.loss).build()
+        optimizer: torch.optim.Optimizer = OptimizerManager(cfg.optimizer).build(
+            model=model
+        )
+        lr_scheduler: torch.optim.lr_scheduler.LRScheduler | None = LRSchedulerManager(
+            cfg.lr_scheduler
+        ).build(optimizer=optimizer)
+        scaler: torch.amp.GradScaler = torch.amp.GradScaler(
+            "cuda", enabled=cfg.use_amp and cfg.device.type == "cuda"
+        )
         metrics = MetricManager(cfg.metrics).build(loss_fn=loss_fn)
         train_tracker, val_tracker = build_trackers(metrics=metrics, device=cfg.device)
 
@@ -234,6 +244,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             loss_fn,
             optimizer,
             lr_scheduler,
+            scaler,
             train_tracker,
             val_tracker,
         )
@@ -246,21 +257,27 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             loss_fn,
             optimizer,
             lr_scheduler,
+            scaler,
             train_tracker,
             val_tracker,
         ) = self._build_modules(cfg)
 
-        train(
+        state: TrainState = TrainState(
+            epoch=0,
             model=model,
+            optimizer=optimizer,
+            lr_scheduler=lr_scheduler,
+            scaler=scaler,
+            callbacks=self._get_callbacks(cfg, run_dir, run),
+        )
+
+        train(
+            state=state,
             train_dataloader=train_loader,
             val_dataloader=val_loader,
             loss_fn=loss_fn,
-            optimizer=optimizer,
             train_tracker=train_tracker,
             val_tracker=val_tracker,
             epochs=cfg.epochs,
             device=cfg.device,
-            lr_scheduler=lr_scheduler,
-            callbacks=self._get_callbacks(cfg, run_dir, run),
-            use_amp=cfg.use_amp,
         )

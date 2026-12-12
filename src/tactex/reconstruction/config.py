@@ -41,7 +41,7 @@ class ModelConfig(BaseModelConfig):
 
     @model_validator(mode="after")
     def _validate_architecture(self) -> Self:
-        if self.checkpoint_path is not None:
+        if self.ckpt_path is not None:
             return self
         has_widths: bool = self.widths is not None
         has_depth: bool = self.depth is not None and self.base_width is not None
@@ -108,7 +108,7 @@ class TrainConfig(BaseTrainConfig):
 
     @model_validator(mode="after")
     def _validate_model_resolution(self) -> Self:
-        if self.model.checkpoint_path is not None:
+        if self.model.ckpt_path is not None:
             return self
 
         depth: int = (

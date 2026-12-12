@@ -1,9 +1,63 @@
+import random
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
 
+import numpy as np
 import torch
 import wandb
 from torch import nn, optim
+
+
+@dataclass
+class TrainState:
+    epoch: int
+    model: nn.Module
+    optimizer: optim.Optimizer
+    lr_scheduler: optim.lr_scheduler.LRScheduler | None
+    scaler: torch.amp.GradScaler
+    callbacks: list["TrainingCallback"]
+
+    def state_dict(self) -> dict:
+        return {
+            "epoch": self.epoch + 1,
+            "model_state_dict": self.model.state_dict(),
+            "model_config": getattr(self.model, "config", None),
+            "optimizer_state_dict": self.optimizer.state_dict(),
+            "lr_scheduler_state_dict": self.lr_scheduler.state_dict()
+            if self.lr_scheduler
+            else None,
+            "scaler_state_dict": self.scaler.state_dict(),
+            "callbacks": [cb.state_dict() for cb in self.callbacks],
+            "rng": {
+                "torch": torch.get_rng_state(),
+                "cuda": torch.cuda.get_rng_state_all()
+                if torch.cuda.is_available()
+                else None,
+                "numpy": np.random.get_state(),
+                "python": random.getstate(),
+            },
+        }
+
+    def load_state_dict(self, ckpt: dict) -> None:
+        """Restore everything saved by state_dict(). Model must already be on its device."""
+        self.epoch = ckpt["epoch"]
+        self.model.load_state_dict(ckpt["model_state_dict"])
+        self.optimizer.load_state_dict(ckpt["optimizer_state_dict"])
+        if (
+            self.lr_scheduler is not None
+            and ckpt["lr_scheduler_state_dict"] is not None
+        ):
+            self.lr_scheduler.load_state_dict(ckpt["lr_scheduler_state_dict"])
+        self.scaler.load_state_dict(ckpt["scaler_state_dict"])
+        for callback, cb_state in zip(self.callbacks, ckpt["callbacks"], strict=True):
+            callback.load_state_dict(cb_state)
+        rng = ckpt["rng"]
+        torch.set_rng_state(rng["torch"])
+        if rng["cuda"] is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all(rng["cuda"])
+        np.random.set_state(rng["numpy"])
+        random.setstate(rng["python"])
 
 
 class TrainingCallback(Protocol):
@@ -11,29 +65,34 @@ class TrainingCallback(Protocol):
 
     def on_epoch_end(
         self,
-        epoch: int,
+        state: TrainState,
         metrics: dict[str, float],
-        model: nn.Module,
-        optimizer: optim.Optimizer,
-        lr_scheduler: optim.lr_scheduler.LRScheduler | None,
     ) -> None: ...
 
     def on_training_end(
         self,
-        model: nn.Module,
-        optimizer: optim.Optimizer,
-        lr_scheduler: optim.lr_scheduler.LRScheduler | None,
+        state: TrainState,
     ) -> None: ...
+
+    def state_dict(self) -> dict: ...
+
+    def load_state_dict(self, state: dict) -> None: ...
 
 
 class WandBLogger(TrainingCallback):
     """Logs the epoch metrics to the active wandb run."""
 
-    def on_epoch_end(self, epoch, metrics, model, optimizer, lr_scheduler) -> None:
+    def on_epoch_end(self, state: TrainState, metrics: dict[str, float]) -> None:
         if wandb.run is not None:
-            wandb.run.log(metrics, step=epoch)
+            wandb.run.log(metrics, step=state.epoch)
 
-    def on_training_end(self, model, optimizer, lr_scheduler) -> None:
+    def on_training_end(self, state: TrainState) -> None:
+        pass
+
+    def state_dict(self) -> dict:
+        return {}
+
+    def load_state_dict(self, state: dict) -> None:
         pass
 
 
@@ -72,30 +131,9 @@ class Checkpointer(TrainingCallback):
         artifact.add_file(str(path), name=path.name)
         wandb.run.log_artifact(artifact, aliases=[alias])
 
-    def _save(
-        self,
-        path: Path,
-        epoch: int,
-        metrics: dict[str, float],
-        model: nn.Module,
-        optimizer: optim.Optimizer,
-        lr_scheduler: optim.lr_scheduler.LRScheduler | None,
-    ) -> None:
-        state = {
-            **self.run_metadata,
-            "epoch": epoch + 1,
-            "model_config": getattr(model, "config", None),
-            "model_state_dict": model.state_dict(),
-            "optimizer_state_dict": optimizer.state_dict(),
-            "lr_scheduler_state_dict": (
-                lr_scheduler.state_dict() if lr_scheduler is not None else None
-            ),
-            "metrics": metrics,
-            "best_metric": self.best_metric,
-        }
-
+    def _save(self, path: Path, state: TrainState) -> None:
         temporary = path.with_suffix(".tmp")
-        torch.save(state, temporary)
+        torch.save(state.state_dict(), temporary)
         temporary.replace(path)
 
     def _is_better(self, new_metric: float, best_metric: float) -> bool:
@@ -106,47 +144,36 @@ class Checkpointer(TrainingCallback):
 
     def on_epoch_end(
         self,
-        epoch: int,
+        state: TrainState,
         metrics: dict[str, float],
-        model: nn.Module,
-        optimizer: optim.Optimizer,
-        lr_scheduler: optim.lr_scheduler.LRScheduler | None,
     ) -> None:
-        if (epoch + 1) % self.every_n_epochs == 0:
-            self._save(
-                self.save_dir / "latest.pt",
-                epoch,
-                metrics,
-                model,
-                optimizer,
-                lr_scheduler,
-            )
+        if (state.epoch + 1) % self.every_n_epochs == 0:
+            self._save(self.save_dir / "latest.pt", state=state)
         if self.metric in metrics:
             new_metric: float = metrics[self.metric]
             if self.best_metric is None or self._is_better(
                 new_metric, self.best_metric
             ):
                 self.best_metric = new_metric
-                self._save(
-                    self.save_dir / "best.pt",
-                    epoch,
-                    metrics,
-                    model,
-                    optimizer,
-                    lr_scheduler,
-                )
+                self._save(self.save_dir / "best.pt", state=state)
 
     def on_training_end(
         self,
-        model: nn.Module,
-        optimizer: optim.Optimizer,
-        lr_scheduler: optim.lr_scheduler.LRScheduler | None,
+        state: TrainState,
     ) -> None:
         if self.save_to_wandb and wandb.run is not None:
             if (self.save_dir / "best.pt").exists():
                 self._save_wandb_artifact(self.save_dir / "best.pt", alias="best")
             if (self.save_dir / "latest.pt").exists():
                 self._save_wandb_artifact(self.save_dir / "latest.pt", alias="latest")
+
+    def state_dict(self) -> dict:
+        return {
+            "best_metric": self.best_metric,
+        }
+
+    def load_state_dict(self, state: dict) -> None:
+        self.best_metric = state.get("best_metric", None)
 
 
 class EarlyStopping(TrainingCallback):
@@ -172,11 +199,8 @@ class EarlyStopping(TrainingCallback):
 
     def on_epoch_end(
         self,
-        epoch: int,
+        state: TrainState,
         metrics: dict[str, float],
-        model: nn.Module,
-        optimizer: optim.Optimizer,
-        lr_scheduler: optim.lr_scheduler.LRScheduler | None,
     ) -> None:
         if self.metric in metrics:
             new_metric: float = metrics[self.metric]
@@ -190,11 +214,19 @@ class EarlyStopping(TrainingCallback):
 
     def on_training_end(
         self,
-        model: nn.Module,
-        optimizer: optim.Optimizer,
-        lr_scheduler: optim.lr_scheduler.LRScheduler | None,
+        state: TrainState,
     ) -> None:
         pass
 
     def should_stop(self) -> bool:
         return self.epochs_without_improvement >= self.patience
+
+    def state_dict(self) -> dict:
+        return {
+            "best_metric": self.best_metric,
+            "epochs_without_improvement": self.epochs_without_improvement,
+        }
+
+    def load_state_dict(self, state: dict) -> None:
+        self.best_metric = state.get("best_metric", None)
+        self.epochs_without_improvement = state.get("epochs_without_improvement", 0)
