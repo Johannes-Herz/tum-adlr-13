@@ -16,7 +16,7 @@ class RewardFunction(ABC):
         return self.compute(prev_state, next_state)
 
 
-class MSEReward(RewardFunction):
+class MSERewardFunction(RewardFunction):
     def __init__(self, empty_ray_penalty: float = 0.01):
         self.empty_ray_penalty: float = empty_ray_penalty
 
@@ -35,7 +35,7 @@ class MSEReward(RewardFunction):
         return reward.astype(np.float32)
 
 
-class IoUReward(RewardFunction):
+class IoURewardFunction(RewardFunction):
     def __init__(
         self,
         soft: bool = True,
@@ -72,7 +72,7 @@ class IoUReward(RewardFunction):
         return reward.astype(np.float32)
 
 
-class StepReward(RewardFunction):
+class StepRewardFunction(RewardFunction):
     def __init__(self, step_penalty: float = 0.01):
         self.step_penalty: float = step_penalty
 
