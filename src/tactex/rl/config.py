@@ -1,38 +1,34 @@
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, Self
+from typing import Self
 
-import torch
-from pydantic import Field, field_serializer, field_validator, model_validator
+from pydantic import Field, model_validator
 
 from tactex.configs import FileConfig, ModelConfig
-from tactex.configs.wandb import WandBConfig
+from tactex.configs.data import DataConfig as BaseDataConfig
+from tactex.configs.train import TrainConfig as BaseTrainConfig
 from tactex.reconstruction.config import (
     ModelConfig as ReconstructionModelConfig,
 )
-
-# class FinetuneConfig(FileConfig):
-#     """Configuration for finetuning a reconstructor module. Used for finteuning a reconstructor model or jointly training a reconstructor and a policy."""
-
-#     every_n_rollouts: int = Field(default=10, gt=0)
-#     gradient_steps: int = Field(default=10, gt=0)
-#     batch_size: int = Field(default=32, gt=0)
-#     buffer_size: int = Field(default=10_000, gt=0)
-#     optimizer: ReconstructionOptimizerConfig | None = Field(default=None)
-#     loss: ReconstructionLossConfig | None = Field(default=None)
+from tactex.rl.registry import (
+    ActionType,
+    AlgorithmType,
+    ModelPolicyModelType,
+    PolicyType,
+    RewardType,
+)
 
 
 class ReconstructorConfig(FileConfig):
     """Configuration for a reconstructor module."""
 
     model: ReconstructionModelConfig
-    # finetune: FinetuneConfig | None = Field(default=None)
 
 
 class RewardConfig(FileConfig):
     """Configuration for a reward function."""
 
-    type: Literal["mse", "iou"] = Field(default="iou")
+    type: RewardType = Field(default="iou")
     soft: bool = Field(default=True)
     threshold: float | None = Field(default=None, gt=0, lt=1)
     empty_ray_penalty: float | None = Field(default=None, ge=0)
@@ -43,13 +39,13 @@ class RewardConfig(FileConfig):
 class ActionConfig(FileConfig):
     """Configuration for an action space."""
 
-    type: Literal["absolute.angle", "relative.angle", "direction.vector"] = Field(
-        default="absolute.angle"
-    )
+    type: ActionType = Field(default="absolute.angle")
 
 
 class DatasetConfig(FileConfig):
     """Configuration for a dataset."""
+
+    from typing import Literal
 
     source: str = Field(default="shapenet")
     name: str | list[str]
@@ -71,21 +67,13 @@ class EnvConfig(FileConfig):
 
 
 class PolicyModelConfig(ModelConfig):
-    type: Literal["cnn"] = Field(default="cnn")
-    # Add other model-specific fields here
+    type: ModelPolicyModelType = Field(default="cnn")
 
 
 class PolicyConfig(FileConfig):
     """Configuration for a reinforcement learning policy."""
 
-    type: Literal[
-        "random",
-        "radial.random",
-        "radial.uniform",
-        "radial.vandercorput",
-        "model",
-        "sb3",
-    ] = Field(default="radial.vandercorput")
+    type: PolicyType = Field(default="random")
     deterministic: bool = Field(default=False)
     model: PolicyModelConfig | None = Field(default=None)
 
@@ -103,9 +91,9 @@ class PolicyConfig(FileConfig):
 class AlgorithmConfig(FileConfig):
     """Configuration for a reinforcement learning algorithm."""
 
-    type: Literal["ppo", "sac"] = Field(default="ppo")
+    type: AlgorithmType = Field(default="ppo")
     sb3: bool = Field(default=False)
-    checkpoint_path: Path | None = Field(default=None)
+    ckpt_path: Path | None = Field(default=None)
     learning_rate: float = Field(default=3e-4, gt=0)
     n_steps: int = Field(default=2048, gt=0)
     batch_size: int = Field(default=256, gt=0)
@@ -149,18 +137,15 @@ class PPOConfig(FileConfig):
     )
 
 
-class TrainConfig(FileConfig):
+class TrainConfig(BaseTrainConfig):
     """Configuration for training a reinforcement learning agent."""
 
-    name: str | None = Field(default=None)
-    seed: int = Field(default=42, ge=0)
-    device: torch.device = Field(
-        default=torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    )
-    ckpt_every: int = Field(default=10_000, ge=0)
-    ckpt_path: Path | None = Field(default=None)
+    KIND = "rl"
+
     video_every: int = Field(default=1_000, gt=0)
     total_timesteps: int = Field(default=100_000, gt=0)
+
+    data: DataConfig
     reconstructor: ReconstructorConfig = Field(default_factory=ReconstructorConfig)
     reward: RewardConfig = Field(default_factory=RewardConfig)
     action: ActionConfig = Field(default_factory=ActionConfig)
@@ -168,18 +153,6 @@ class TrainConfig(FileConfig):
     policy: PolicyConfig = Field(default_factory=PolicyConfig)
     algorithm: AlgorithmConfig = Field(default_factory=AlgorithmConfig)
     ppo: PPOConfig | None = Field(default=None)
-    dataset: DatasetConfig = Field(default_factory=DatasetConfig)
-    wandb: WandBConfig | None = Field(default=None)
-
-    @field_serializer("device")
-    def _serialize_device(self, v: torch.device) -> str:
-        return str(v)
-
-    @field_validator("device", mode="before")
-    def _validate_device(cls, v):
-        if isinstance(v, str):
-            return torch.device(v)
-        return v
 
     @model_validator(mode="after")
     def _validate_sb3(self) -> Self:
@@ -215,5 +188,8 @@ class TrainConfig(FileConfig):
     def _default_name(self) -> Self:
         if not self.name:
             timestamp: str = datetime.now().strftime("%Y%m%d_%H%M")
-            self.name: str = f"{self.policy.type}_{self.algorithm.type}_{self.dataset.name}_res{self.dataset.resolution}_{timestamp}"
+            self.name = (
+                f"{self.policy.type}_{self.algorithm.type}_{self.data.label}"
+                f"_res{self.data.resolution}_{timestamp}"
+            )
         return self
