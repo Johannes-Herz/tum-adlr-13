@@ -1,13 +1,17 @@
 import gc
+import json
 import random
+import subprocess
 from abc import ABC, abstractmethod
 from contextlib import AbstractContextManager, nullcontext
+from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
 import torch
 import wandb
+from wandb.sdk.lib.runid import generate_id
 
 from tactex.configs.train import TrainConfig
 from tactex.settings import get_settings
@@ -69,9 +73,10 @@ class TrainManager[TConfig: TrainConfig](ABC):
         """Build all modules from `cfg` and train them; save checkpoints into `run_dir`."""
 
     def _run(self, cfg: TConfig, run: WandBRun | None) -> Any:
-        run_id: str = run.run.id if run is not None else cfg.name
+        run_id: str = run.run.id if run is not None else generate_id()
         run_dir: Path = self.run_dir(cfg, run_id)
         cfg.to_file(run_dir / "config.yaml")
+        self._write_meta(run_dir)
         seed_everything(cfg.seed)
         return self._train(cfg, run_dir, run)
 
@@ -99,6 +104,23 @@ class TrainManager[TConfig: TrainConfig](ABC):
             config=self.config.model_dump(mode="json"),
             sync_tensorboard=self.SYNC_TENSORBOARD,
         )
+
+    @staticmethod
+    def _write_meta(run_dir: Path) -> None:
+        def git(*args: str) -> str:
+            return subprocess.run(
+                ["git", *args],
+                capture_output=True,
+                text=True,
+                cwd=Path(__file__).resolve().parent,
+            ).stdout.strip()
+
+        meta: dict[str, Any] = {
+            "git_commit": git("rev-parse", "HEAD"),
+            "git_dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
+            "started_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        (run_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     @staticmethod
     def _cleanup() -> None:

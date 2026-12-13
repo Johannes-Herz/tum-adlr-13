@@ -231,6 +231,10 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             resolution=resolution,
             sb3=cfg.is_sb3,
         )
+        if isinstance(env, VecEnv):
+            env.seed(cfg.seed)
+        else:
+            env.reset(seed=cfg.seed)
 
         eval_env: TactexEnv | VecEnv = EnvManager(config=cfg.env).build(
             dataset=val_dataset,
@@ -276,8 +280,8 @@ class TrainManager(BaseTrainManager[TrainConfig]):
 
             # For now, use same logger as sb3
             logger = configure_logger(
-                tensorboard_log=f"{get_settings().data_root / 'tensorboard'}",
-                tb_log_name=cfg.name,
+                tensorboard_log=f"{run_dir / 'tensorboard'}",
+                tb_log_name="custom_ppo",
             )
             try:
                 return ppo_trainer.train(wandb_run=run, logger=logger)
@@ -289,8 +293,11 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         )
         reconstructor.to(cfg.device).eval()
 
-        return algorithm.learn(
+        algorithm.tensorboard_log = str(run_dir / "tensorboard")
+        algorithm.learn(
             total_timesteps=cfg.algorithm.total_timesteps,
             progress_bar=True,
             callback=callbacks,
         )
+        algorithm.save(run_dir / "final_model.zip")
+        return algorithm
