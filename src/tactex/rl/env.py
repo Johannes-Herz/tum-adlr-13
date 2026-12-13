@@ -5,8 +5,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from gymnasium.vector.utils import batch_space
+from torch.utils.data import ConcatDataset
 
-from tactex.reconstruction.data import OccupancyGridDataset
 from tactex.rl.actions import Action, ActionMapper
 from tactex.rl.observation import ObservationMapper
 from tactex.rl.rewards import RewardFunction
@@ -19,7 +19,7 @@ class TactexEnv(gym.vector.VectorEnv):
     def __init__(
         self,
         num_envs: int,
-        dataset: OccupancyGridDataset,
+        dataset: ConcatDataset,
         reconstruction_model: torch.nn.Module,
         max_rays: int,
         reward_function: RewardFunction,
@@ -29,7 +29,7 @@ class TactexEnv(gym.vector.VectorEnv):
     ):
         super().__init__()
         self.num_envs: int = num_envs
-        self.dataset: OccupancyGridDataset = dataset
+        self.dataset: ConcatDataset = dataset
         self.reconstruction_model: torch.nn.Module = reconstruction_model
         self.max_rays: int = max_rays
         self.reward_function: RewardFunction = reward_function
