@@ -96,6 +96,95 @@ class WandBLogger(TrainingCallback):
         pass
 
 
+class WandBImageLogger(TrainingCallback):
+    """Logs the model's probability maps on a fixed batch to wandb every n epochs.
+
+    One row per sample: observation | probability map | target.
+    Observation colours: unknown = gray, free = black, occupied (hit) = red.
+    Probability map and target: 0 = black, 1 = white.
+    """
+
+    def __init__(
+        self,
+        x: torch.Tensor,
+        y: torch.Tensor,
+        every_n_epochs: int = 1,
+        num_samples: int = 4,
+        scale: int = 4,
+    ) -> None:
+        self.x: torch.Tensor = x[:num_samples]  # (N, 3, H, W) [occupied, free, unknown]
+        self.y: torch.Tensor = y[:num_samples]  # (N, 1, H, W)
+        self.every_n_epochs: int = every_n_epochs
+        self.scale: int = scale
+
+    @staticmethod
+    def _observation_rgb(x: np.ndarray) -> np.ndarray:
+        """(3, H, W) bool [occupied, free, unknown] -> (H, W, 3) uint8."""
+        occupied, free, _ = x
+        rgb = np.full((*occupied.shape, 3), 128, dtype=np.uint8)
+        rgb[free] = 0
+        rgb[occupied] = (255, 0, 0)
+        return rgb
+
+    @staticmethod
+    def _gray_rgb(p: np.ndarray) -> np.ndarray:
+        """(H, W) in [0, 1] -> (H, W, 3) uint8."""
+        return np.repeat((np.clip(p, 0, 1) * 255).astype(np.uint8)[..., None], 3, -1)
+
+    def _render(self, probs: np.ndarray) -> np.ndarray:
+        x: np.ndarray = self.x.cpu().numpy().astype(bool)
+        y: np.ndarray = self.y.cpu().numpy().astype(float)
+        H, W = x.shape[-2:]
+        sep_v = np.full((H, 2, 3), 255, dtype=np.uint8)
+        rows: list[np.ndarray] = []
+        for i in range(len(x)):
+            row = np.concatenate(
+                [
+                    self._observation_rgb(x[i]),
+                    sep_v,
+                    self._gray_rgb(probs[i, 0]),
+                    sep_v,
+                    self._gray_rgb(y[i, 0]),
+                ],
+                axis=1,
+            )
+            rows.append(row)
+            rows.append(np.full((2, row.shape[1], 3), 255, dtype=np.uint8))
+        image = np.concatenate(rows[:-1], axis=0)
+        return image.repeat(self.scale, axis=0).repeat(self.scale, axis=1)
+
+    def on_epoch_end(self, state: TrainState, metrics: dict[str, float]) -> None:
+        if wandb.run is None or state.epoch % self.every_n_epochs != 0:
+            return
+        model: nn.Module = state.model
+        device: torch.device = next(model.parameters()).device
+        was_training: bool = model.training
+        model.eval()
+        with torch.no_grad():
+            probs = (
+                torch.sigmoid(model(self.x.to(device).float())).float().cpu().numpy()
+            )
+        model.train(was_training)
+        wandb.run.log(
+            {
+                "val/predictions": wandb.Image(
+                    self._render(probs),
+                    caption="observation | probability | target",
+                )
+            },
+            step=state.epoch,
+        )
+
+    def on_training_end(self, state: TrainState) -> None:
+        pass
+
+    def state_dict(self) -> dict:
+        return {}
+
+    def load_state_dict(self, state: dict) -> None:
+        pass
+
+
 class Checkpointer(TrainingCallback):
     """Callback for saving model checkpoints."""
 

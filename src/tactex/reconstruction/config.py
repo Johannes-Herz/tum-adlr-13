@@ -107,6 +107,9 @@ class TrainConfig(BaseTrainConfig):
 
     KIND = "reconstruction"
 
+    image_every: int = Field(default=10, ge=0)
+    num_images: int = Field(default=10, gt=0)
+
     epochs: int = Field(default=10, gt=0)
     use_amp: bool = Field(default=True)
     early_stopping_patience: int | None = Field(default=None, gt=0)

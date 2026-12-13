@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 import torch
 from torch.utils.data import ConcatDataset, Dataset
 from torchmetrics import MetricCollection
@@ -12,6 +13,7 @@ from tactex.reconstruction.callbacks import (
     Checkpointer,
     EarlyStopping,
     TrainState,
+    WandBImageLogger,
     WandBLogger,
 )
 from tactex.reconstruction.config import (
@@ -24,6 +26,7 @@ from tactex.reconstruction.config import (
     TrainConfig,
 )
 from tactex.reconstruction.data import (
+    OptimizedTactileCollate,
     build_dataloader,
 )
 from tactex.reconstruction.metrics import build_metrics, build_trackers
@@ -183,6 +186,22 @@ class TrainManager(BaseTrainManager[TrainConfig]):
                     metric="val/iou_occ",
                     mode="max",
                     save_to_wandb=run is not None,
+                )
+            )
+        if run is not None and cfg.image_every > 0:
+            dataset: ConcatDataset = build_dataset(config=cfg.data, split="val")
+            indices: np.ndarray = np.linspace(
+                0, len(dataset) - 1, num=cfg.num_images, dtype=int
+            )
+            x, y = OptimizedTactileCollate(
+                cfg.data.resolution, cfg.data.max_rays, seed=VAL_SEED, per_process=False
+            )([dataset[i] for i in indices])
+            callbacks.append(
+                WandBImageLogger(
+                    x=x,
+                    y=y,
+                    every_n_epochs=cfg.image_every,
+                    num_samples=cfg.num_images,
                 )
             )
         return callbacks
