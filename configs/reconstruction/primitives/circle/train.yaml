@@ -1,0 +1,44 @@
+name: unet_circle_res64_train
+seed: 42
+epochs: 20
+device: cuda
+ckpt_every: 1
+ckpt_path: null
+
+data:
+  type: presplit
+  datasets:
+    - name: "circle"
+      version: 1
+  resolution: 64
+  max_rays: 100
+  batch_size: 64
+  num_workers: 2
+  in_memory: true
+
+model:
+  type: unet
+  depth: 3
+  base_width: 32
+  max_width: 256
+  kernel_size: 3
+
+optimizer:
+  type: adamw
+  lr: 0.001
+  weight_decay: 0.0001
+  grad_clip: 0.5
+
+lr_scheduler:
+  type: reduce_on_plateau
+  factor: 0.5
+  patience: 5
+  mode: min
+
+loss:
+  type: bcedice
+  bce_weight: 0.5
+
+wandb:
+  entity: tum-adlr-13
+  project: circle

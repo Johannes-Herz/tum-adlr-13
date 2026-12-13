@@ -1,0 +1,86 @@
+name: resunet_03624134_res64_bayes_sweep
+seed: 42
+epochs: 30
+device: cuda  # "cuda" or "cpu"
+ckpt_every: 0
+ckpt_path: null
+use_amp: true
+
+data:
+  type: presplit
+  datasets:
+    - name: "03624134"
+      version: 1
+  resolution: 64
+  max_rays: 100
+  batch_size: 64
+  num_workers: 2
+  in_memory: false
+
+model:
+  type: resunet
+  in_channels: 3
+  out_channels: 1
+  widths: null  # null so ResidualUNet.from_depth uses depth + base_width
+  depth: 4
+  base_width: 32
+  max_width: 512
+  kernel_size: 3
+  n_blocks: 1
+
+optimizer:
+  type: adamw
+  lr: 0.001
+  weight_decay: 0.0001
+  warmup_steps: 0
+  grad_clip: 0.5
+
+lr_scheduler:
+  type: reduce_on_plateau
+  step_size: 10
+  gamma: 0.1
+  factor: 0.5
+  patience: 8
+  mode: min
+
+loss:
+  type: bcedice
+  bce_weight: 0.5
+  eps: 1.0e-8
+
+metrics:
+  threshold: 0.5
+  names: [loss, iou_occ]
+
+wandb:
+  entity: tum-adlr-13
+  project: "03624134"
+  run_id: null
+  run_name: null
+
+sweep:
+  method: bayes
+  metric: val/iou_occ
+  goal: maximize
+  early_terminate: true
+  min_iter: 10
+  num_runs: 40
+  parameters:
+    model.depth:
+      values: [3, 4, 5, 6]
+    model.base_width:
+      values: [32, 64, 96]
+    model.n_blocks:
+      values: [1, 2, 3]
+    optimizer.lr:
+      distribution: log_uniform_values
+      min: 0.00005
+      max: 0.003
+    optimizer.weight_decay:
+      distribution: log_uniform_values
+      min: 0.000001
+      max: 0.01
+    loss.bce_weight:
+      values: [0.25, 0.5, 0.75]
+    lr_scheduler.factor:
+      values: [0.2, 0.5]

@@ -1,0 +1,56 @@
+# Overfit check: all 8 primitives, a small fixed subset, no regularisation or early stopping.
+# Train loss should fall steadily and train IoU should get close to 1.
+name: resunet_primitives_res64_overfit
+seed: 42
+epochs: 200
+device: cuda
+ckpt_every: 50
+ckpt_path: null
+use_amp: true
+early_stopping_patience: null
+
+data:
+  type: presplit
+  datasets:
+    - {name: arc,       version: 1, limits: {train: 32, val: 16}}
+    - {name: blob,      version: 1, limits: {train: 32, val: 16}}
+    - {name: capsule,   version: 1, limits: {train: 32, val: 16}}
+    - {name: circle,    version: 1, limits: {train: 32, val: 16}}
+    - {name: ellipse,   version: 1, limits: {train: 32, val: 16}}
+    - {name: polygon,   version: 1, limits: {train: 32, val: 16}}
+    - {name: rectangle, version: 1, limits: {train: 32, val: 16}}
+    - {name: triangle,  version: 1, limits: {train: 32, val: 16}}
+  resolution: 64
+  max_rays: 100
+  batch_size: 32
+  num_workers: 2
+  in_memory: true
+
+model:
+  type: resunet
+  depth: 6
+  base_width: 96
+  max_width: 512
+  n_blocks: 2
+  kernel_size: 3
+
+optimizer:
+  type: adamw
+  lr: 0.0006
+  weight_decay: 0.0
+  grad_clip: 0.5
+
+lr_scheduler:
+  type: null
+
+loss:
+  type: bcedice
+  bce_weight: 0.75
+
+metrics:
+  threshold: 0.5
+  names: [loss, iou_occ]
+
+wandb:
+  entity: tum-adlr-13
+  project: primitives
