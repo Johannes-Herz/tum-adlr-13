@@ -1,6 +1,5 @@
 categories:
   - "02828884"
-  - "03624134"
 resolution: 64
 samples_per_object: 25
 scale_range: [0.6, 1.0]
