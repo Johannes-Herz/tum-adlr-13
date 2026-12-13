@@ -13,7 +13,7 @@ from tactex.data.datasets import build_dataset
 from tactex.manager import ModuleManager
 from tactex.reconstruction.manager import ModelManager
 from tactex.rl.actions import ActionMapper
-from tactex.rl.callbacks import SB3WandBVideoCallback
+from tactex.rl.callbacks import SB3Checkpointer, SB3WandBVideoCallback
 from tactex.rl.config import (
     ActionConfig,
     AlgorithmConfig,
@@ -174,16 +174,22 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         eval_freq = max(cfg.ckpt_every // num_envs, 1)
         video_freq = max(cfg.video_every // num_envs, 1)
         if cfg.ckpt_every > 0 and cfg.is_sb3:
+            eval_callback: EvalCallback = EvalCallback(
+                eval_env=eval_env,
+                n_eval_episodes=min(
+                    len(tactex_eval_env.dataset), 128
+                ),  # Limit the number of evaluation episodes to avoid long evaluation times
+                log_path=run_dir,
+                eval_freq=eval_freq,
+                verbose=0,
+            )
+            callbacks.append(eval_callback)
             callbacks.append(
-                EvalCallback(
-                    eval_env=eval_env,
-                    best_model_save_path=run_dir,
-                    n_eval_episodes=min(
-                        len(tactex_eval_env.dataset), 128
-                    ),  # Limit the number of evaluation episodes to avoid long evaluation times
-                    log_path=run_dir,
-                    eval_freq=eval_freq,
-                    verbose=0,
+                SB3Checkpointer(
+                    eval_callback=eval_callback,
+                    save_dir=run_dir,
+                    every_n_steps=eval_freq,
+                    save_to_wandb=run is not None,
                 )
             )
         if cfg.is_sb3 and cfg.wandb is not None:
@@ -298,5 +304,4 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             progress_bar=True,
             callback=callbacks,
         )
-        algorithm.save(run_dir / "final_model.zip")
         return algorithm
