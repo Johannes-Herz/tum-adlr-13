@@ -1,12 +1,14 @@
 """Compare a trained custom PPO actor and heuristic policies on the same grids."""
 
 import argparse
+from itertools import count
 from math import tau
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
 import torch
+from matplotlib.figure import Figure
 from pydantic import PositiveInt
 
 from tactex.configs import FileConfig
@@ -168,16 +170,35 @@ def main() -> None:
             env.action_mapper, env.max_rays
         )
 
-    steps = [s for s in (5, 10) if s < env.max_rays] + [env.max_rays]
-    print(f"{args.split} | {len(indices)} grids | seed {cfg.seed}")
-    print(f"{'Policy':<22}", *(f"{'IoU@' + str(s):>9}" for s in steps))
+    fig = Figure(figsize=(9, 5), layout="constrained")
+    ax = fig.subplots()
+    rays = np.arange(1, env.max_rays + 1)
     for name, policy in policies.items():
         np.random.seed(cfg.seed)
         torch.manual_seed(cfg.seed)
         policy.action_space.seed(cfg.seed)
         scores = evaluate(env, policy, indices)
-        print(f"{name:<22}", *(f"{scores[s - 1]:9.4f}" for s in steps))
+        ax.plot(rays, scores, marker="o", markersize=4, label=name)
     env.close()
+
+    ax.set(
+        title=f"{args.split} | {len(indices)} grids | seed {cfg.seed}",
+        xlabel="Number of rays",
+        ylabel="Mean IoU",
+        ylim=(0, None),
+    )
+    ax.set_xticks(rays[:: max(1, len(rays) // 20)])
+    ax.grid(alpha=0.25)
+    ax.legend()
+    for i in count(1):
+        output = actor_path.with_name(f"iou_{args.split}_{i:03d}.png")
+        try:
+            with output.open("xb") as file:
+                fig.savefig(file, format="png", dpi=160)
+            break
+        except FileExistsError:
+            continue
+    print(f"Saved {output}")
 
 
 if __name__ == "__main__":
