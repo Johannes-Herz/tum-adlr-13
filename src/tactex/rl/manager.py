@@ -232,7 +232,7 @@ class DatasetManager(ModuleManager[DatasetConfig]):
         file relative to the reconstruction model path."""
 
         train, val, test = load_dataset_splits(
-            cfg.model_dump(), model_path=model_path, split_types=split
+            cfg.model_dump(), model_path=model_path, split_types=[split]
         )
 
         if split == "train":
