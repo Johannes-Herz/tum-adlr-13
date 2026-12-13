@@ -48,6 +48,7 @@ class EvaluationConfig(FileConfig):
     device: str | None = None
     split: Literal["val", "test"] = "val"
     num_envs: PositiveInt | None = None
+    only_ppo: bool = False
 
     def resolve_actor(self) -> Path:
         root = get_settings().models_root / "ppo_custom"
@@ -197,6 +198,7 @@ def load_config() -> EvaluationConfig:
         "--num-envs", type=int, help="Limit the total number of grids per policy."
     )
     parser.add_argument("--device")
+    parser.add_argument("--only-ppo", action=argparse.BooleanOptionalAction)
     overrides = vars(parser.parse_args())
     defaults = EvaluationConfig.from_file(
         get_settings().config_root / "evaluation.yaml"
@@ -228,10 +230,11 @@ def main() -> None:
         raise ValueError(f"Empty {args.split} split.")
 
     policies = {"custom.ppo": CustomPPOPolicy(env, cfg, actor_path)}
-    for name in BASELINES:
-        policies[name] = PolicyManager(PolicyConfig(type=name)).build(
-            env.action_mapper, env.max_rays
-        )
+    if not args.only_ppo:
+        for name in BASELINES:
+            policies[name] = PolicyManager(PolicyConfig(type=name)).build(
+                env.action_mapper, env.max_rays
+            )
 
     objects, examples, labels = grid_info(env.dataset, indices)
     targets = env.dataset[indices[examples]]

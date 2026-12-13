@@ -10,3 +10,4 @@ unet_path: null  # Override the U-Net checkpoint from ppo_config.
 device: null     # Use the training device, falling back to CPU if CUDA is unavailable.
 split: val       # val or test
 num_envs: null   # Total grids per policy. null uses all grids within the split limits.
+only_ppo: true   # Set to false to also evaluate the four heuristic baselines.
