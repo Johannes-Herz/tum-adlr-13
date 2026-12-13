@@ -45,6 +45,7 @@ class TrainManager[TConfig: TrainConfig](ABC):
     def sweep(self) -> None:
         if self.config.sweep is None or self.config.wandb is None:
             raise ValueError("A sweep needs both a 'sweep' and a 'wandb' config.")
+        WandBRun.login()
         sweep: dict[str, Any] = self.config.sweep.to_wandb_sweep()
         sweep |= {
             "name": self.config.name,

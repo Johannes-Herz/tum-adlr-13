@@ -2,6 +2,7 @@ import os
 from typing import Literal, Self
 
 import wandb
+from pydantic import SecretStr
 
 from tactex.settings import get_settings
 
@@ -19,10 +20,10 @@ class WandBRun:
         resume: Literal["allow", "must", "never"] | None = "allow",
         sync_tensorboard: bool = False,
     ) -> None:
-        if os.environ.get("WANDB_API_KEY") is None:
-            raise ValueError("WANDB_API_KEY is not set.")
         if os.environ.get("WANDB_MODE", "online") == "offline":
             print("Warning: WANDB_MODE=offline, so nothing will be logged online.")
+
+        self.login()
         self.run: wandb.Run = wandb.run or wandb.init(
             entity=entity,
             project=project,
@@ -39,6 +40,12 @@ class WandBRun:
 
     def __exit__(self, *exc) -> None:
         self.run.finish()
+
+    @staticmethod
+    def login() -> None:
+        key: SecretStr | None = get_settings().wandb_key
+        if key is not None:
+            wandb.login(key=key.get_secret_value())
 
     def skip(self, reason: str) -> None:
         """Mark this run as skipped (e.g. invalid sweep config)."""

@@ -2,6 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Self
 
+from dotenv import load_dotenv
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -52,4 +53,5 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    load_dotenv(_PROJECT_ROOT / ".env")
     return Settings()
