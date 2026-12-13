@@ -15,7 +15,7 @@ dataset:
   version: 1
   limits:
     train: null
-    val: null
+    val: 100
     test: null
   in_memory: true
   from_single_file: true

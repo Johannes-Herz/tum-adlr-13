@@ -12,6 +12,8 @@ from matplotlib.figure import Figure
 from pydantic import PositiveInt
 
 from tactex.configs import FileConfig
+from tactex.data.split import load_grid_metadata
+from tactex.reconstruction.data import OccupancyGridDataset
 from tactex.rl.actions import Action
 from tactex.rl.config import PolicyConfig, TrainConfig
 from tactex.rl.env import TactexEnv
@@ -27,6 +29,13 @@ from tactex.rl.networks import ActorNetwork
 from tactex.rl.observation import Observation, ObservationMapper
 from tactex.rl.policy import TactexPolicy
 from tactex.settings import get_settings
+from tactex.visualization.policies import (
+    PolicyResult,
+    grid_iou,
+    plot_angles,
+    plot_comparison,
+    plot_iou,
+)
 
 BASELINES = ("random", "radial.random", "radial.uniform", "radial.vandercorput")
 
@@ -102,22 +111,76 @@ def build_env(cfg: TrainConfig, split: Literal["val", "test"]) -> TactexEnv:
     )
 
 
+def grid_info(
+    dataset: OccupancyGridDataset, indices: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, list[str]]:
+    """Group views of each object and pick up to two examples across categories."""
+    parts = dataset._combined.datasets if dataset._combined else [dataset]
+    categories = np.empty(len(indices), dtype=object)
+    grids = np.empty_like(indices)
+    objects = np.empty(len(indices), dtype=object)
+    offset = 0
+    for part in parts:
+        mask = (indices >= offset) & (indices < offset + len(part))
+        ids = indices[mask] - offset
+        offset += len(part)
+        views = 1
+        if part.indices is not None:
+            ids = part.indices[ids]
+            views = load_grid_metadata(part.root / "occupancy_grid.npy")[
+                "samples_per_object"
+            ]
+        category = part.root.parents[1].name
+        categories[mask] = category
+        grids[mask] = ids
+        objects[mask] = [f"{category}/{i}" for i in ids // views]
+
+    _, first = np.unique(categories, return_index=True)
+    if len(first) == 1:
+        _, first = np.unique(objects, return_index=True)
+    examples = np.sort(first)[:2]
+    labels = [f"{categories[i]} · Grid {grids[i]}" for i in examples]
+    return objects, examples, labels
+
+
 @torch.inference_mode()
-def evaluate(env: TactexEnv, policy: TactexPolicy, indices: np.ndarray) -> np.ndarray:
-    """Return mean per-grid IoU after each ray, using the PPO training threshold."""
-    iou = np.zeros(env.max_rays)
+def evaluate(
+    env: TactexEnv, policy: TactexPolicy, indices: np.ndarray, examples: np.ndarray
+) -> PolicyResult:
+    """Collect per-grid IoU and rays, keeping predictions only for the examples."""
+    iou = np.empty((len(indices), env.max_rays))
+    angles = np.empty((*iou.shape, 2), dtype=np.float32)
+    contacts = np.empty((len(examples), env.max_rays, 2), dtype=np.int32)
+    shape = (len(examples), env.resolution, env.resolution)
+    steps = np.ceil(np.linspace(0, env.max_rays, 5)[1:]).astype(int)
+    snapshots = {s: np.empty(shape, dtype=np.float32) for s in steps}
     for start in range(0, len(indices), env.num_envs):
-        obs, _ = env.reset(indices=indices[start : start + env.num_envs])
+        batch = slice(start, start + env.num_envs)
+        selected = (examples >= start) & (examples < batch.stop)
+        rows = examples[selected] - start
+        obs, _ = env.reset(indices=indices[batch])
         policy.reset()
         target = env.state.occupancy_grids
         for step in range(env.max_rays):
-            action = policy(obs)
-            obs, *_ = env.step(action)
-            predicted = obs["predictions"][:, 0] > 0.5
-            intersection = (predicted & target).sum(axis=(1, 2))
-            union = (predicted | target).sum(axis=(1, 2))
-            iou[step] += (intersection / np.maximum(union, 1)).sum()
-    return iou / len(indices)
+            obs, *_ = env.step(policy(obs))
+            predictions = obs["predictions"][:, 0]
+            iou[batch, step] = grid_iou(predictions, target)
+            if step + 1 in snapshots:
+                snapshots[step + 1][selected] = predictions[rows]
+        angles[batch] = env.state.ray_angles_deg
+        contacts[selected] = env.state.ray_contact_points[rows]
+    return PolicyResult(iou, angles, contacts, snapshots)
+
+
+def save_plots(figures: dict[str, Figure], folder: Path, split: str) -> None:
+    for i in count(1):
+        paths = {name: folder / f"{name}_{split}_{i:03d}.png" for name in figures}
+        if not any(path.exists() for path in paths.values()):
+            break
+    for name, path in paths.items():
+        with path.open("xb") as file:
+            figures[name].savefig(file, format="png", dpi=160)
+        print(f"Saved {path}")
 
 
 def load_config() -> EvaluationConfig:
@@ -170,35 +233,24 @@ def main() -> None:
             env.action_mapper, env.max_rays
         )
 
-    fig = Figure(figsize=(9, 5), layout="constrained")
-    ax = fig.subplots()
-    rays = np.arange(1, env.max_rays + 1)
+    objects, examples, labels = grid_info(env.dataset, indices)
+    targets = env.dataset[indices[examples]]
+    results = {}
     for name, policy in policies.items():
         np.random.seed(cfg.seed)
         torch.manual_seed(cfg.seed)
         policy.action_space.seed(cfg.seed)
-        scores = evaluate(env, policy, indices)
-        ax.plot(rays, scores, marker="o", markersize=4, label=name)
+        results[name] = evaluate(env, policy, indices, examples)
     env.close()
 
-    ax.set(
-        title=f"{args.split} | {len(indices)} grids | seed {cfg.seed}",
-        xlabel="Number of rays",
-        ylabel="Mean IoU",
-        ylim=(0, None),
-    )
-    ax.set_xticks(rays[:: max(1, len(rays) // 20)])
-    ax.grid(alpha=0.25)
-    ax.legend()
-    for i in count(1):
-        output = actor_path.with_name(f"iou_{args.split}_{i:03d}.png")
-        try:
-            with output.open("xb") as file:
-                fig.savefig(file, format="png", dpi=160)
-            break
-        except FileExistsError:
-            continue
-    print(f"Saved {output}")
+    figures = {
+        "iou": plot_iou(results, objects, cfg.seed),
+        "angles": plot_angles(results),
+        "comparison": plot_comparison(results, examples, targets, labels),
+    }
+    for fig in figures.values():
+        fig.suptitle(f"{args.split} | grids {len(indices)} | seed {cfg.seed}")
+    save_plots(figures, actor_path.parent, args.split)
 
 
 if __name__ == "__main__":

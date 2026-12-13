@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from matplotlib.collections import LineCollection
 from matplotlib.figure import Figure
 
 from tactex.data.split import load_grid_metadata
@@ -17,8 +16,8 @@ from tactex.rl.manager import ActionManager, ReconstructorManager, RewardManager
 from tactex.rl.networks import ActorNetwork
 from tactex.rl.observation import ObservationMapper
 from tactex.rl.trainer import iter_grid_split
-from tactex.sensing.raycasting import rays_from_angles
 from tactex.settings import get_settings
+from tactex.visualization.policies import plot_reconstruction_row, ray_legend
 
 NUM_SHAPES = 8
 INTERVAL = 4
@@ -70,64 +69,26 @@ def visualize(
         if step % INTERVAL == 0:
             snapshots[step] = obs["predictions"][:, 0]
 
-    # End each visible ray at the center of its first occupied cell.
-    rays = rays_from_angles(np.deg2rad(env.state.ray_angles_deg), env.resolution)
-    contacts = env.state.ray_contact_points
-    hit = contacts[..., 0] >= 0
-    rays[hit, 1] = contacts[hit] + 0.5
-
     columns = len(snapshots) + 1
     size = (max(6, 2.25 * columns), 2.25 * len(labels) + 1.5)
     fig = Figure(figsize=size, layout="constrained")
     axes = fig.subplots(
         len(labels), columns, squeeze=False, subplot_kw={"xticks": [], "yticks": []}
     )
-    extent = (0, env.resolution, 0, env.resolution)
-    style = {
-        "cmap": "viridis",
-        "vmin": 0,
-        "vmax": 1,
-        "origin": "lower",
-        "extent": extent,
-    }
     for row, target in enumerate(env.state.occupancy_grids):
         axes[row, 0].set_ylabel(labels[row])
-        axes[row, -1].imshow(target.T, **style)
-        for col, (step, predictions) in enumerate(snapshots.items()):
-            ax = axes[row, col]
-            image = ax.imshow(predictions[row].T, **style)
-            segments = rays[row, :step]
-            old = LineCollection(
-                segments[:-INTERVAL], colors="#cdf5ff", linewidths=0.8, alpha=0.45
-            )
-            new = LineCollection(segments[-INTERVAL:], colors="#ff69a8", linewidths=1.3)
-            ax.add_collection(old, autolim=False)
-            ax.add_collection(new, autolim=False)
-            points = segments[hit[row, :step], 1]
-            markers = ax.scatter(
-                *points.T,
-                s=12,
-                c="white",
-                edgecolors="#241533",
-                linewidths=0.65,
-                zorder=3,
-            )
-            occupied = predictions[row] > 0.5
-            iou = (occupied & target).sum() / max((occupied | target).sum(), 1)
-            ax.set_xlabel(f"IoU {iou:.2f}", fontsize=9)
+        image, handles = plot_reconstruction_row(
+            axes[row],
+            target,
+            {s: pred[row] for s, pred in snapshots.items()},
+            env.state.ray_angles_deg[row],
+            env.state.ray_contact_points[row],
+        )
 
     for ax, step in zip(axes[0, :-1], snapshots, strict=True):
         ax.set_title(f"After {step} rays")
     axes[0, -1].set_title("Ground truth")
-    fig.legend(
-        [new, old, markers],
-        [f"Latest {INTERVAL} rays", "Earlier rays", "First contact"],
-        loc="outside upper center",
-        ncols=3,
-        facecolor="#273343",
-        labelcolor="white",
-        framealpha=1,
-    )
+    ray_legend(fig, handles, f"Latest {INTERVAL} rays", "outside upper center")
     fig.colorbar(
         image,
         ax=axes,
