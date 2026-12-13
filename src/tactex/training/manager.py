@@ -113,6 +113,7 @@ class TrainManager[TConfig: TrainConfig](ABC):
                 capture_output=True,
                 text=True,
                 cwd=Path(__file__).resolve().parent,
+                check=False,
             ).stdout.strip()
 
         meta: dict[str, Any] = {

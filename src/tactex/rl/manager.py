@@ -141,7 +141,6 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
                 ],
                 "features_extractor_kwargs": {"features_dim": self.config.features_dim},
             },
-            tensorboard_log=str(get_settings().data_root / "tensorboard"),
             verbose=0,
             **self.extract_kwargs(cls, self.config, exclude={"type"}),
         )
