@@ -71,6 +71,7 @@ class LRSchedulerConfig(FileConfig):
     factor: float = Field(default=0.1, gt=0)
     patience: int = Field(default=10, ge=0)
     mode: Literal["min", "max"] = Field(default="min")
+    min_lr: float = Field(default=1e-6, gt=0)
 
 
 class LossConfig(FileConfig):
