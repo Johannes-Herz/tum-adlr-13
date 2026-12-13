@@ -134,7 +134,7 @@ class DataManager(ModuleManager[DataConfig]):
 
     def _get_dataset(
         self, cfg: DataConfig, split: Literal["train", "val", "test"]
-    ) -> ConcatDataset | Dataset:
+    ) -> ConcatDataset:
         cache_key: tuple = (
             split,
             cfg.model_dump_json(include={"datasets", "resolution", "in_memory"}),
