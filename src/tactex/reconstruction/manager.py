@@ -107,49 +107,24 @@ class LRSchedulerManager(ModuleManager[LRSchedulerConfig]):
 
 
 class DataManager(ModuleManager[DataConfig]):
-    def __init__(self, config: DataConfig):
-        super().__init__(config)
-        self._dataset_cache: dict[tuple, ConcatDataset | Dataset] = {}
-
-    @classmethod
     def _build_dataloader(
-        cls,
+        self,
         dataset: ConcatDataset | Dataset,
-        cfg: DataConfig,
         seed: int,
         split: Literal["train", "val", "test"] = "train",
     ) -> torch.utils.data.DataLoader:
         return build_dataloader(
             dataset=dataset,
-            batch_size=cfg.batch_size,
+            batch_size=self.config.batch_size,
             shuffle=(split == "train"),
-            resolution=cfg.resolution,
-            max_rays=cfg.max_rays,
+            resolution=self.config.resolution,
+            max_rays=self.config.max_rays,
             name=f"{split}.dataloader",
             seed=seed,
-            num_workers=cfg.num_workers,
+            num_workers=self.config.num_workers,
             optimized=True,
             per_process=(split == "train"),
         )
-
-    def _get_dataset(
-        self, cfg: DataConfig, split: Literal["train", "val", "test"]
-    ) -> ConcatDataset:
-        cache_key: tuple = (
-            split,
-            cfg.model_dump_json(exclude={"max_rays", "batch_size", "num_workers"}),
-        )
-
-        if cache_key not in self._dataset_cache:
-            self._dataset_cache[cache_key] = build_dataset(config=cfg, split=split)
-        return self._dataset_cache[cache_key]
-
-    def clear_cache(self) -> None:
-        """Clear the dataset cache to free up memory."""
-        self._dataset_cache.clear()
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
 
     def build(
         self,
@@ -169,7 +144,7 @@ class DataManager(ModuleManager[DataConfig]):
         }
         return tuple(
             self._build_dataloader(
-                self._get_dataset(cfg, split), cfg=cfg, seed=seeds[split], split=split
+                build_dataset(config=cfg, split=split), seed=seeds[split], split=split
             )
             for split in splits
         )
