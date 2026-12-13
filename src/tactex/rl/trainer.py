@@ -71,10 +71,13 @@ def iter_grid_split(
             r"res\d{3,}/v\d{3}", f"{version_dir.parent.name}/{version_dir.name}"
         ):
             if grids_override is not None:
-                grids, indices = _load_grid_split(
-                    grids_override, unet_path.with_name("split_indices.npz"), split
-                )
-                yield grids_override.stem, grids_override, grids, indices
+                paths = list((run_dir / "splits").glob("*/split_indices.npz"))
+                if len(paths) != 1:
+                    raise ValueError(
+                        f"Expected exactly one category in {run_dir / 'splits'}."
+                    )
+                grids, indices = _load_grid_split(grids_override, paths[0], split)
+                yield paths[0].parent.name, grids_override, grids, indices
                 return
             raise ValueError(f"Cannot infer the dataset from {unet_path}.")
         dataset_config = {
@@ -98,7 +101,7 @@ def iter_grid_split(
             res_dir(root, dataset_config["resolution"]), dataset_config["version"]
         )
         grids_path = grids_override or grid_dir / "occupancy_grid.npy"
-        split_dir = run_dir if len(categories) == 1 else run_dir / "splits" / category
+        split_dir = run_dir / "splits" / category
         grids, indices = _load_grid_split(
             grids_path, split_dir / "split_indices.npz", split
         )
