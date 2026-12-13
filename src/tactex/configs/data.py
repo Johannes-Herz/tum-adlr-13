@@ -53,9 +53,6 @@ class PresplitDataConfig(_DataBase):
 
 
 class SingleFileDataConfig(_DataBase):
-    """Teammate's layout: full_grid/<source>/<name>/resXXX/vXXX/occupancy_grid.npy,
-    rows from <split_dir>/<name>/split_indices.npz."""
-
     type: Literal["single_file"] = "single_file"
     source: str = Field(default="shapenet")
     name: str | list[str]
