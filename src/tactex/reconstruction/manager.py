@@ -1,4 +1,3 @@
-import gc
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
@@ -36,24 +35,24 @@ from tactex.training.wandb import WandBRun
 
 
 class ModelManager(ModuleManager[ModelConfig]):
-    def build(self, config: ModelConfig | None = None) -> torch.nn.Module:
-        cfg: ModelConfig = self._resolve_config(config)
+    def build(self) -> torch.nn.Module:
+        model_config: ModelConfig = self.config
         checkpoint: dict | None = None
-        if cfg.ckpt_path is not None:
-            ckpt_path: Path = self._resolve_checkpoint(cfg.ckpt_path)
+        if model_config.ckpt_path is not None:
+            ckpt_path: Path = self._resolve_checkpoint(model_config.ckpt_path)
             checkpoint: dict = torch.load(
                 f=ckpt_path, map_location="cpu", weights_only=False
             )
-            cfg = ModelConfig.model_validate(checkpoint["model_config"])
+            model_config = ModelConfig.model_validate(checkpoint["model_config"])
 
-        model_cls: type[torch.nn.Module] = MODELS.get(cfg.type)
+        model_cls: type[torch.nn.Module] = MODELS.get(model_config.type)
         if model_cls is None:
-            raise ValueError(f"Unsupported model type: {cfg.type}")
+            raise ValueError(f"Unsupported model type: {model_config.type}")
 
         factory: Callable[..., torch.nn.Module] = (
-            model_cls if cfg.widths is not None else model_cls.from_depth
+            model_cls if model_config.widths is not None else model_cls.from_depth
         )
-        model: torch.nn.Module = factory(**self.extract_kwargs(factory, cfg))
+        model: torch.nn.Module = factory(**self.extract_kwargs(factory, model_config))
 
         if checkpoint is not None:
             model.load_state_dict(checkpoint["model_state_dict"])
@@ -85,24 +84,22 @@ class ModelManager(ModuleManager[ModelConfig]):
 
 
 class OptimizerManager(ModuleManager[OptimizerConfig]):
-    def build(
-        self, model: torch.nn.Module, config: OptimizerConfig | None = None
-    ) -> torch.optim.Optimizer:
-        cfg: OptimizerConfig = self._resolve_config(config)
-        cls = OPTIMIZERS.get(cfg.type)
+    def build(self, model: torch.nn.Module) -> torch.optim.Optimizer:
+        cls = OPTIMIZERS.get(self.config.type)
         if cls is None:
-            raise ValueError(f"Unsupported optimizer type: {cfg.type}")
-        return cls(model.parameters(), **self.extract_kwargs(cls, cfg))
+            raise ValueError(f"Unsupported optimizer type: {self.config.type}")
+        return cls(model.parameters(), **self.extract_kwargs(cls, self.config))
 
 
 class LRSchedulerManager(ModuleManager[LRSchedulerConfig]):
     def build(
-        self, optimizer: torch.optim.Optimizer, config: LRSchedulerConfig | None = None
+        self, optimizer: torch.optim.Optimizer
     ) -> torch.optim.lr_scheduler._LRScheduler | None:
-        cfg: LRSchedulerConfig = self._resolve_config(config)
-        cls = LR_SCHEDULERS.get(cfg.type)
+        cls = LR_SCHEDULERS.get(self.config.type)
         return (
-            cls(optimizer, **self.extract_kwargs(cls, cfg)) if cls is not None else None
+            cls(optimizer, **self.extract_kwargs(cls, self.config))
+            if cls is not None
+            else None
         )
 
 
@@ -129,45 +126,37 @@ class DataManager(ModuleManager[DataConfig]):
     def build(
         self,
         seed: int,
-        splits: tuple[Literal["train", "val", "test"], ...] | None = (
-            "train",
-            "val",
-            "test",
-        ),
-        config: DataConfig | None = None,
+        splits: tuple[Literal["train", "val", "test"], ...] = ("train", "val", "test"),
     ) -> tuple:
-        cfg: DataConfig = self._resolve_config(config)
-        seeds: dict[Literal["train", "val", "test"], int | None] = {
+        seeds: dict[Literal["train", "val", "test"], int] = {
             "train": seed,
             "val": VAL_SEED,
             "test": TEST_SEED,
         }
         return tuple(
             self._build_dataloader(
-                build_dataset(config=cfg, split=split), seed=seeds[split], split=split
+                build_dataset(config=self.config, split=split),
+                seed=seeds[split],
+                split=split,
             )
             for split in splits
         )
 
 
 class LossManager(ModuleManager[LossConfig]):
-    def build(self, config: LossConfig | None = None) -> torch.nn.Module:
-        cfg: LossConfig = self._resolve_config(config)
-        cls = LOSSES.get(cfg.type)
+    def build(self) -> torch.nn.Module:
+        cls = LOSSES.get(self.config.type)
         if cls is None:
-            raise ValueError(f"Unsupported loss type: {cfg.type}")
-        return cls(**self.extract_kwargs(cls, cfg))
+            raise ValueError(f"Unsupported loss type: {self.config.type}")
+        return cls(**self.extract_kwargs(cls, self.config))
 
 
 class MetricManager(ModuleManager[MetricConfig]):
-    def build(
-        self, config: MetricConfig | None = None, loss_fn: torch.nn.Module | None = None
-    ) -> MetricCollection:
-        cfg: MetricConfig = self._resolve_config(config)
+    def build(self, loss_fn: torch.nn.Module | None = None) -> MetricCollection:
         return build_metrics(
             loss_fn=loss_fn,
-            threshold=cfg.threshold,
-            metrics=cfg.names,
+            threshold=self.config.threshold,
+            metrics=self.config.names,
         )
 
 

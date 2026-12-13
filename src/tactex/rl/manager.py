@@ -40,13 +40,8 @@ from tactex.training.wandb import WandBRun
 
 
 class ReconstructorManager(ModuleManager[ReconstructorConfig]):
-    def build(
-        self,
-        config: ReconstructorConfig | None = None,
-    ) -> tuple[torch.nn.Module, tuple[ModelManager]]:
-        cfg: ReconstructorConfig = self._resolve_config(overrides=config)
-
-        model_manager: ModelManager = ModelManager(config=cfg.model)
+    def build(self) -> tuple[torch.nn.Module, tuple[ModelManager]]:
+        model_manager: ModelManager = ModelManager(config=self.config.model)
         model: torch.nn.Module = model_manager.build()
         for param in model.parameters():
             param.requires_grad = False
@@ -55,34 +50,24 @@ class ReconstructorManager(ModuleManager[ReconstructorConfig]):
 
 
 class RewardManager(ModuleManager[RewardConfig]):
-    def build(self, config: RewardConfig | None = None) -> RewardFunction:
-        cfg: RewardConfig = self._resolve_config(overrides=config)
-        cls = REWARD_FUNCTIONS.get(cfg.type)
+    def build(self) -> RewardFunction:
+        cls = REWARD_FUNCTIONS.get(self.config.type)
         if cls is None:
-            raise ValueError(f"Unknown reward type: {cfg.type}")
-        return cls(**self.extract_kwargs(cls, cfg))
+            raise ValueError(f"Unknown reward type: {self.config.type}")
+        return cls(**self.extract_kwargs(cls, self.config))
 
 
 class ActionManager(ModuleManager[ActionConfig]):
-    def build(
-        self, resolution: int, config: ActionConfig | None = None
-    ) -> ActionMapper:
-        cfg: ActionConfig = self._resolve_config(overrides=config)
-        cls = ACTION_MAPPERS.get(cfg.type)
+    def build(self, resolution: int) -> ActionMapper:
+        cls = ACTION_MAPPERS.get(self.config.type)
         if cls is None:
-            raise ValueError(f"Unknown action type: {cfg.type}")
-        return cls(**self.extract_kwargs(cls, cfg), resolution=resolution)
+            raise ValueError(f"Unknown action type: {self.config.type}")
+        return cls(**self.extract_kwargs(cls, self.config), resolution=resolution)
 
 
 class DataManager(ModuleManager[BaseDataConfig]):
-    def build(
-        self,
-        split: Literal["train", "val", "test"],
-        config: BaseDataConfig | None = None,
-    ) -> ConcatDataset:
-        cfg: BaseDataConfig = self._resolve_config(overrides=config)
-
-        return build_dataset(config=cfg, split=split)
+    def build(self, split: Literal["train", "val", "test"]) -> ConcatDataset:
+        return build_dataset(config=self.config, split=split)
 
 
 class EnvManager(ModuleManager[EnvConfig]):
@@ -95,13 +80,11 @@ class EnvManager(ModuleManager[EnvConfig]):
         observation_mapper: ObservationMapper,
         resolution: float,
         sb3: bool,
-        config: EnvConfig | None = None,
     ) -> TactexEnv | TactexSB3Wrapper:
-        cfg: EnvConfig = self._resolve_config(overrides=config)
 
         env: TactexEnv = TactexEnv(
-            num_envs=cfg.num_envs,
-            max_rays=cfg.max_rays,
+            num_envs=self.config.num_envs,
+            max_rays=self.config.max_rays,
             dataset=dataset,
             reconstruction_model=reconstruction_model,
             reward_function=reward_function,
@@ -121,27 +104,28 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
         env: VecEnv,
         device: torch.device,
         seed: int,
-        config: AlgorithmConfig | None = None,
     ) -> BaseAlgorithm | None:
-        cfg: AlgorithmConfig = self._resolve_config(overrides=config)
-        if isinstance(cfg, CustomPPOConfig):
+        if isinstance(self.config, CustomPPOConfig):
             return None
 
-        cls: type[BaseAlgorithm] = SB3_ALGORITHMS[cfg.type]
-        if cfg.ckpt_path is not None:
+        cls: type[BaseAlgorithm] = SB3_ALGORITHMS[self.config.type]
+        if self.config.ckpt_path is not None:
             path: Path = (
-                cfg.ckpt_path
-                if cfg.ckpt_path.is_absolute()
-                else get_settings().models_root / cfg.ckpt_path
+                self.config.ckpt_path
+                if self.config.ckpt_path.is_absolute()
+                else get_settings().models_root / self.config.ckpt_path
             )
             if not path.exists():
                 raise FileNotFoundError(f"Checkpoint not found: {path}")
-            overrides: dict[str, Any] = self.extract_kwargs(cls, cfg, exclude={"type"})
+            overrides: dict[str, Any] = self.extract_kwargs(
+                cls, self.config, exclude={"type"}
+            )
             algorithm = cls.load(
                 path,
                 env=env,
                 device=device,
-                custom_objects=overrides | {"lr_schedule": lambda _: cfg.learning_rate},
+                custom_objects=overrides
+                | {"lr_schedule": lambda _: self.config.learning_rate},
             )
             algorithm.set_random_seed(seed)
             return algorithm
@@ -153,13 +137,13 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
             seed=seed,
             policy_kwargs={
                 "features_extractor_class": SB3_FEATURE_EXTRACTORS[
-                    cfg.features_extractor
+                    self.config.features_extractor
                 ],
-                "features_extractor_kwargs": {"features_dim": cfg.features_dim},
+                "features_extractor_kwargs": {"features_dim": self.config.features_dim},
             },
             tensorboard_log=str(get_settings().data_root / "tensorboard"),
             verbose=0,
-            **self.extract_kwargs(cls, cfg, exclude={"type"}),
+            **self.extract_kwargs(cls, self.config, exclude={"type"}),
         )
 
     def _build_custom_ppo(
