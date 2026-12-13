@@ -113,7 +113,7 @@ class TactexEnv(gym.vector.VectorEnv):
                 size=self.num_envs,
                 replace=len(self.dataset) < self.num_envs,
             )
-        occupancy_grids: np.ndarray = self.dataset[indices].astype(np.bool)
+        occupancy_grids: np.ndarray = np.stack([self.dataset[int(i)] for i in indices])
         _zeros: np.ndarray = np.zeros_like(occupancy_grids)
         _ones: np.ndarray = np.ones_like(occupancy_grids)
         traversal_grids: np.ndarray = np.stack([_zeros, _zeros, _ones], axis=1).astype(
