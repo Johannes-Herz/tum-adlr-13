@@ -162,8 +162,8 @@ class PPOTrainer:
         # self.action_shape = self.envs.single_action_space.shape
 
         self.observation_space = self.envs.single_observation_space
-        actor_observation_keys = config.ppo.actor_observation_keys
-        critic_observation_keys = config.ppo.critic_observation_keys
+        actor_observation_keys = config.algorithm.actor_observation_keys
+        critic_observation_keys = config.algorithm.critic_observation_keys
 
         self.batch_size = config.env.num_envs * config.algorithm.n_steps
 
@@ -186,20 +186,20 @@ class PPOTrainer:
         self.optimizer, self.lr_scheduler = create_optimizer(
             actor=self.actor,
             critic=self.critic,
-            num_rollouts=config.ppo.num_rollouts,
+            num_rollouts=config.algorithm.num_rollouts,
             initial_lr=config.algorithm.learning_rate,
-            end_lr=config.ppo.end_lr,
+            end_lr=config.algorithm.end_lr,
         )
 
-        if self.batch_size % config.ppo.num_minibatches != 0:
+        if self.batch_size % config.algorithm.num_minibatches != 0:
             raise ValueError(
-                f"Batch size {self.batch_size} is not divisible by number of minibatches {config.ppo.num_minibatches}"
+                f"Batch size {self.batch_size} is not divisible by number of minibatches {config.algorithm.num_minibatches}"
             )
         self.buffer = RolloutBuffer(
             num_envs=self.num_envs,
             batch_size=self.batch_size,
-            minibatch_size=self.batch_size // config.ppo.num_minibatches,
-            epochs_per_rollout=config.ppo.epochs_per_rollout,
+            minibatch_size=self.batch_size // config.algorithm.num_minibatches,
+            epochs_per_rollout=config.algorithm.epochs_per_rollout,
             rng=torch.Generator(device=self.device).manual_seed(config.seed),
         )
 
@@ -276,14 +276,14 @@ class PPOTrainer:
             minibatch_actions=minibatch.actions,
             minibatch_advantages=minibatch.advantages,
             minibatch_log_probs=minibatch.log_probs,
-            clip_eps=self.config.ppo.clip_eps,
-            eps=self.config.ppo.eps,
+            clip_eps=self.config.algorithm.clip_eps,
+            eps=self.config.algorithm.eps,
         )
 
         value_func_loss = calc_value_func_loss(
             values=values,
             minibatch_returns=minibatch.returns,
-            vf_coeff=self.config.ppo.vf_coeff,
+            vf_coeff=self.config.algorithm.vf_coeff,
         )
 
         entropy_bonus = calc_entropy_bonus(
@@ -310,7 +310,8 @@ class PPOTrainer:
         """
 
         minibatches = self.agent.get_minibatches(
-            gamma=self.config.ppo.gamma, gae_lambda=self.config.ppo.gae_lambda
+            gamma=self.config.algorithm.gamma,
+            gae_lambda=self.config.algorithm.gae_lambda,
         )
         minibatch_metrics = []
         for minibatch in minibatches:
@@ -320,7 +321,7 @@ class PPOTrainer:
             nn.utils.clip_grad_norm_(
                 list(self.agent.actor.parameters())
                 + list(self.agent.critic.parameters()),
-                max_norm=self.config.ppo.max_grad_norm,
+                max_norm=self.config.algorithm.max_grad_norm,
             )
             self.optimizer.step()
             self.optimizer.zero_grad()
@@ -344,7 +345,7 @@ class PPOTrainer:
         start_step = self.agent.step
 
         progress_bar = tqdm(
-            range(self.config.ppo.num_rollouts),
+            range(self.config.algorithm.num_rollouts),
             desc="PPO training",
             unit="rollout",
         )
@@ -373,7 +374,7 @@ class PPOTrainer:
             if logger is not None:
                 logger.record("time/fps", fps)
                 logger.record("train/learning_rate", learning_rate)
-                logger.record("train/clip_range", self.config.ppo.clip_eps)
+                logger.record("train/clip_range", self.config.algorithm.clip_eps)
 
                 for metrics in (rollout_metrics, episode_metrics, learning_metrics):
                     for name, value in metrics.items():

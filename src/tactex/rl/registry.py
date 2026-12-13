@@ -1,6 +1,7 @@
 from typing import Literal
 
 import torch
+from stable_baselines3 import PPO, SAC
 
 from tactex.rl.actions import (
     AbsoluteAngleActionMapper,
@@ -44,7 +45,6 @@ type PolicyType = Literal[
     "radial.uniform",
     "radial.vandercorput",
     "uncertainty.greedy",
-    "sb3",
 ]
 POLICIES: dict[PolicyType, type[TactexPolicy]] = {
     "random": RandomPolicy,
@@ -55,8 +55,12 @@ POLICIES: dict[PolicyType, type[TactexPolicy]] = {
 }
 
 type SB3FeatureExtractorType = Literal["cnn"]
-POLICY_MODELS: dict[SB3FeatureExtractorType, type[torch.nn.Module]] = {
+SB3_FEATURE_EXTRACTORS: dict[SB3FeatureExtractorType, type[torch.nn.Module]] = {
     "cnn": CNN,
 }
 
-type AlgorithmType = Literal["ppo", "sac"]
+type AlgorithmType = Literal["sb3.ppo", "sb3.sac", "custom.ppo"]  # "custom.sac"
+SB3_ALGORITHMS: dict[AlgorithmType, type] = {
+    "sb3.ppo": PPO,
+    "sb3.sac": SAC,
+}
