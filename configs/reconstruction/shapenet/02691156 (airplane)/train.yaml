@@ -1,0 +1,61 @@
+# Full training run: ShapeNet airplane (02691156), 10k shapes (8000/1000/1000).
+name: resunet_02691156_res64_train
+seed: 42
+epochs: 100
+device: cuda
+ckpt_every: 5
+ckpt_path: null
+use_amp: true
+early_stopping_patience: 15
+early_stopping_metric: val/iou_occ
+early_stopping_mode: max
+
+data:
+  type: presplit
+  datasets:
+    - name: "02691156"
+      version: 1
+  resolution: 64
+  max_rays: 100
+  batch_size: 64
+  num_workers: 4
+  in_memory: true   # 10k x 64x64 bool ≈ 40 MB
+
+model:
+  type: resunet
+  in_channels: 3
+  out_channels: 1
+  widths: null
+  depth: 4
+  base_width: 64
+  max_width: 512
+  n_blocks: 2
+  kernel_size: 3
+
+optimizer:
+  type: adamw
+  lr: 0.0006
+  weight_decay: 0.0001
+  warmup_steps: 0
+  grad_clip: 0.5
+
+lr_scheduler:
+  type: reduce_on_plateau
+  factor: 0.5
+  patience: 5
+  mode: min
+  min_lr: 1.0e-6
+
+loss:
+  type: bcedice
+  bce_weight: 0.75
+
+metrics:
+  threshold: 0.5
+  names: [loss, iou_occ]
+
+wandb:
+  entity: tum-adlr-13
+  project: "02691156"
+  run_id: null
+  run_name: null
