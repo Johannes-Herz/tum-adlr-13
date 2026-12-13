@@ -137,7 +137,7 @@ class DataManager(ModuleManager[DataConfig]):
     ) -> ConcatDataset:
         cache_key: tuple = (
             split,
-            cfg.model_dump_json(include={"datasets", "resolution", "in_memory"}),
+            cfg.model_dump_json(exclude={"max_rays", "batch_size", "num_workers"}),
         )
 
         if cache_key not in self._dataset_cache:

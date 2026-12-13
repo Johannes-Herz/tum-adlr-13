@@ -1,14 +1,14 @@
 from datetime import datetime
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from tactex.configs import DataConfig as BaseDataConfig
 from tactex.configs import (
     FileConfig,
 )
 from tactex.configs import ModelConfig as BaseModelConfig
 from tactex.configs import TrainConfig as BaseTrainConfig
+from tactex.configs.data import PresplitDataConfig, SingleFileDataConfig
 from tactex.reconstruction.metrics import MetricName
 from tactex.reconstruction.registry import (
     LossType,
@@ -18,12 +18,25 @@ from tactex.reconstruction.registry import (
 )
 
 
-class DataConfig(BaseDataConfig):
-    """Datasets plus dataloader settings for reconstruction training."""
+class _DataLoaderBase(FileConfig):
+    """Dataloader settings for reconstruction training."""
 
     max_rays: int = Field(default=100, gt=0)
     batch_size: int = Field(default=32, gt=0)
     num_workers: int = Field(default=4, ge=0)
+
+
+class _PresplitDataConfig(PresplitDataConfig, _DataLoaderBase):
+    """Pre-split datasets (datasets/<name>/resXXX/vXXX/<split>.npy) plus loader settings."""
+
+
+class _SingleFileDataConfig(SingleFileDataConfig, _DataLoaderBase):
+    """Single-file datasets (occupancy_grid.npy + split_indices.npz) plus loader settings."""
+
+
+type DataConfig = Annotated[
+    _PresplitDataConfig | _SingleFileDataConfig, Field(discriminator="type")
+]
 
 
 class ModelConfig(BaseModelConfig):
