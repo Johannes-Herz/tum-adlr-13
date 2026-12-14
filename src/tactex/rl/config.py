@@ -13,7 +13,6 @@ from tactex.reconstruction.config import (
 )
 from tactex.rl.registry import (
     ActionType,
-    RewardType,
     SB3FeatureExtractorType,
 )
 
@@ -24,19 +23,48 @@ class ReconstructorConfig(FileConfig):
     model: ReconstructionModelConfig
 
 
-class RewardConfig(FileConfig):
-    """Configuration for a reward function."""
+class _RewardTermBase(FileConfig):
+    weight: float = Field(default=1.0, gt=0)
 
-    type: RewardType = Field(default="iou")
+
+class IoURewardConfig(_RewardTermBase):
     soft: bool = Field(default=True)
-    threshold: float | None = Field(default=None, gt=0, lt=1)
-    empty_ray_penalty: float = Field(default=0.0, ge=0)
-    repeat_ray_penalty: float = Field(default=0.0, ge=0)
-    repeat_ray_tolerance_deg: float = Field(default=10.0, ge=0, le=180)
-    near_contact_penalty: float = Field(default=0.0, ge=0)
-    near_contact_threshold: float = Field(default=5.0, ge=0)
-    eps: float = Field(default=1e-8, gt=0)
-    scale: float = Field(default=1.0, gt=0)
+    threshold: float = Field(default=0.5, gt=0, lt=1)
+    eps: float = Field(default=1e-6, gt=0)
+
+
+class MSERewardConfig(_RewardTermBase): ...
+
+
+class EmptyRayRewardConfig(_RewardTermBase): ...
+
+
+class StepRewardConfig(_RewardTermBase): ...
+
+
+class RepeatRayRewardConfig(_RewardTermBase):
+    tolerance_deg: float = Field(default=10.0, ge=0, le=180)
+
+
+class NearContactRewardConfig(_RewardTermBase):
+    threshold: float = Field(default=5.0, ge=0)
+
+
+class RewardConfig(FileConfig):
+    """Weighted sum of reward terms; a term left out (None) is off."""
+
+    iou: IoURewardConfig | None = Field(default_factory=IoURewardConfig)
+    mse: MSERewardConfig | None = None
+    empty_ray: EmptyRayRewardConfig | None = None
+    step: StepRewardConfig | None = None
+    repeat_ray: RepeatRayRewardConfig | None = None
+    near_contact: NearContactRewardConfig | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one(self) -> Self:
+        if all(getattr(self, name) is None for name in type(self).model_fields):
+            raise ValueError("Reward needs at least one term.")
+        return self
 
 
 class ActionConfig(FileConfig):

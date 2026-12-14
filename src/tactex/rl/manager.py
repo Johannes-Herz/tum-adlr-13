@@ -22,6 +22,7 @@ from tactex.rl.config import (
     ReconstructorConfig,
     RewardConfig,
     TrainConfig,
+    _RewardTermBase,
 )
 from tactex.rl.env import TactexEnv
 from tactex.rl.observation import ObservationMapper
@@ -31,7 +32,7 @@ from tactex.rl.registry import (
     SB3_ALGORITHMS,
     SB3_FEATURE_EXTRACTORS,
 )
-from tactex.rl.rewards import RewardFunction
+from tactex.rl.rewards import RewardFunction, WeightedSumRewardFunction
 from tactex.rl.sb3 import TactexSB3Wrapper
 from tactex.rl.trainer import PPOTrainer
 from tactex.settings import VAL_SEED, get_settings
@@ -51,10 +52,12 @@ class ReconstructorManager(ModuleManager[ReconstructorConfig]):
 
 class RewardManager(ModuleManager[RewardConfig]):
     def build(self) -> RewardFunction:
-        cls = REWARD_FUNCTIONS.get(self.config.type)
-        if cls is None:
-            raise ValueError(f"Unknown reward type: {self.config.type}")
-        return cls(**self.extract_kwargs(cls, self.config))
+        terms: list[tuple[RewardFunction, float]] = []
+        for name, cls in REWARD_FUNCTIONS.items():
+            term: _RewardTermBase = getattr(self.config, name)
+            if term is not None:
+                terms.append((cls(**self.extract_kwargs(cls, term)), term.weight))
+        return WeightedSumRewardFunction(terms)
 
 
 class ActionManager(ModuleManager[ActionConfig]):
@@ -280,7 +283,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         if isinstance(cfg.algorithm, CustomPPOConfig):
             # For custom PPO, we use our own PPOTrainer class instead of the SB3 PPO class.
 
-            ppo_trainer = PPOTrainer(config=cfg, envs=env)
+            ppo_trainer = PPOTrainer(config=cfg, envs=env, eval_env=eval_env)
             run = run.run if run is not None else None
 
             # For now, use same logger as sb3
