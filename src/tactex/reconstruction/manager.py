@@ -1,19 +1,21 @@
-import gc
-import inspect
-import random
 from collections.abc import Callable
-from contextlib import nullcontext
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import Literal
 
 import numpy as np
 import torch
-import wandb
-from torchmetrics import MetricCollection, MetricTracker
+from torch.utils.data import ConcatDataset, Dataset
+from torchmetrics import MetricCollection
 
-from tactex.configs.file import FileConfig
+from tactex.data.datasets import build_dataset
 from tactex.manager import ModuleManager
-from tactex.reconstruction.callbacks import Checkpointer, EarlyStopping, WandBRun
+from tactex.reconstruction.callbacks import (
+    Checkpointer,
+    EarlyStopping,
+    TrainState,
+    WandBImageLogger,
+    WandBLogger,
+)
 from tactex.reconstruction.config import (
     DataConfig,
     LossConfig,
@@ -24,308 +26,205 @@ from tactex.reconstruction.config import (
     TrainConfig,
 )
 from tactex.reconstruction.data import (
-    ConcatOccupancyGridDataset,
-    OccupancyGridDataset,
+    OptimizedTactileCollate,
     build_dataloader,
 )
-from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.metrics import build_metrics, build_trackers
-from tactex.reconstruction.resunet import ResidualUNet
+from tactex.reconstruction.registry import LOSSES, LR_SCHEDULERS, MODELS, OPTIMIZERS
 from tactex.reconstruction.training import train
-from tactex.reconstruction.unet import UNet
 from tactex.settings import TEST_SEED, VAL_SEED, get_settings
+from tactex.training.manager import TrainManager as BaseTrainManager
+from tactex.training.wandb import WandBRun
 
 
 class ModelManager(ModuleManager[ModelConfig]):
-    MODELS: ClassVar[dict[str, type[torch.nn.Module]]] = {
-        "unet": UNet,
-        "resunet": ResidualUNet,
-    }
-
-    def build(self, config: ModelConfig | None = None) -> torch.nn.Module:
-        cfg: ModelConfig = self._resolve_config(config)
+    def build(self) -> torch.nn.Module:
+        model_config: ModelConfig = self.config
         checkpoint: dict | None = None
-        if cfg.checkpoint_path is not None:
-            ckpt_path: Path = (
-                cfg.checkpoint_path
-                if cfg.checkpoint_path.is_absolute()
-                else get_settings().models_root / cfg.checkpoint_path
-            )
+        if model_config.ckpt_path is not None:
+            ckpt_path: Path = self._resolve_checkpoint(model_config.ckpt_path)
             checkpoint: dict = torch.load(
                 f=ckpt_path, map_location="cpu", weights_only=False
             )
-            cfg = ModelConfig.model_validate(checkpoint["model_config"])
+            model_config = ModelConfig.model_validate(checkpoint["model_config"])
 
-        model_cls: type[torch.nn.Module] = self.MODELS.get(cfg.type)
+        model_cls: type[torch.nn.Module] = MODELS.get(model_config.type)
         if model_cls is None:
-            raise ValueError(f"Unsupported model type: {cfg.type}")
+            raise ValueError(f"Unsupported model type: {model_config.type}")
 
         factory: Callable[..., torch.nn.Module] = (
-            model_cls if cfg.widths is not None else model_cls.from_depth
+            model_cls if model_config.widths is not None else model_cls.from_depth
         )
-        model: torch.nn.Module = factory(**self._extract_kwargs(factory, cfg))
+        model: torch.nn.Module = factory(**self.extract_kwargs(factory, model_config))
 
         if checkpoint is not None:
             model.load_state_dict(checkpoint["model_state_dict"])
         return model
 
     @staticmethod
-    def _extract_kwargs(
-        fn: Callable, cfg: FileConfig, exclude: set[str] | None = None
-    ) -> dict[str, Any]:
-        exclude = exclude or set()
-        params = inspect.signature(fn.__init__).parameters
-        return {
-            k: v
-            for k, v in cfg.model_dump().items()
-            if k in params and k not in exclude
-        }
+    def _resolve_checkpoint(path: str | Path) -> Path:
+        WANDB_PREFIX: str = "wandb://"
+        if isinstance(path, str) and path.startswith(WANDB_PREFIX):
+            import wandb
+
+            path, alias = path.removeprefix(WANDB_PREFIX).rsplit(":", maxsplit=1)
+            entity, project, run_id = path.split("/")
+            target: Path = (
+                get_settings().models_root / "wandb" / entity / project / run_id
+            )
+            wandb.Api().artifact(
+                f"{entity}/{project}/{Checkpointer.checkpoint_name(run_id, None)}:{alias}"
+            ).download(root=str(target))
+            return target / f"{alias}.pt"
+        path = Path(path)
+        if not path.is_absolute():
+            path = get_settings().models_root / path
+
+        if not path.exists():
+            raise FileNotFoundError(f"Checkpoint path does not exist: {path}")
+
+        return path
 
 
 class OptimizerManager(ModuleManager[OptimizerConfig]):
-    def build(
-        self, model: torch.nn.Module, config: OptimizerConfig | None = None
-    ) -> torch.optim.Optimizer:
-        cfg: OptimizerConfig = self._resolve_config(config)
-        if cfg.type == "sgd":
-            return torch.optim.SGD(
-                model.parameters(),
-                lr=cfg.learning_rate,
-                weight_decay=cfg.weight_decay,
-            )
-        if cfg.type == "adam":
-            return torch.optim.Adam(model.parameters(), lr=cfg.learning_rate)
-        if cfg.type == "adamw":
-            return torch.optim.AdamW(
-                model.parameters(),
-                lr=cfg.learning_rate,
-                weight_decay=cfg.weight_decay,
-            )
-        raise ValueError(f"Unsupported optimizer type: {cfg.type}")
+    def build(self, model: torch.nn.Module) -> torch.optim.Optimizer:
+        cls = OPTIMIZERS.get(self.config.type)
+        if cls is None:
+            raise ValueError(f"Unsupported optimizer type: {self.config.type}")
+        return cls(model.parameters(), **self.extract_kwargs(cls, self.config))
 
 
 class LRSchedulerManager(ModuleManager[LRSchedulerConfig]):
     def build(
-        self, optimizer: torch.optim.Optimizer, config: LRSchedulerConfig | None = None
+        self, optimizer: torch.optim.Optimizer
     ) -> torch.optim.lr_scheduler._LRScheduler | None:
-        cfg: LRSchedulerConfig = self._resolve_config(config)
-        if cfg.type == "step":
-            return torch.optim.lr_scheduler.StepLR(
-                optimizer, step_size=cfg.step_size, gamma=cfg.gamma
-            )
-        if cfg.type == "reduce_on_plateau":
-            return torch.optim.lr_scheduler.ReduceLROnPlateau(
-                optimizer,
-                mode=cfg.mode,
-                factor=cfg.factor,
-                patience=cfg.patience,
-            )
-        return None
+        cls = LR_SCHEDULERS.get(self.config.type)
+        return (
+            cls(optimizer, **self.extract_kwargs(cls, self.config))
+            if cls is not None
+            else None
+        )
 
 
 class DataManager(ModuleManager[DataConfig]):
-    def __init__(self, config: DataConfig):
-        super().__init__(config)
-        self._dataset_cache: dict[
-            tuple, OccupancyGridDataset | ConcatOccupancyGridDataset
-        ] = {}
-
-    @classmethod
     def _build_dataloader(
-        cls,
-        dataset: OccupancyGridDataset | ConcatOccupancyGridDataset,
-        cfg: DataConfig,
+        self,
+        dataset: ConcatDataset | Dataset,
+        seed: int,
         split: Literal["train", "val", "test"] = "train",
     ) -> torch.utils.data.DataLoader:
-        seed: int = (
-            VAL_SEED if split == "val" else TEST_SEED if split == "test" else None
-        )
         return build_dataloader(
             dataset=dataset,
-            batch_size=cfg.batch_size,
+            batch_size=self.config.batch_size,
             shuffle=(split == "train"),
-            resolution=cfg.resolution,
-            max_rays=cfg.max_rays,
+            resolution=self.config.resolution,
+            max_rays=self.config.max_rays,
             name=f"{split}.dataloader",
             seed=seed,
-            num_workers=cfg.num_workers,
+            num_workers=self.config.num_workers,
             optimized=True,
+            per_process=(split == "train"),
         )
-
-    def _get_dataset(
-        self, cfg: DataConfig, split: Literal["train", "val", "test"]
-    ) -> OccupancyGridDataset | ConcatOccupancyGridDataset:
-        limit: int | None = cfg.limits.get(split, None)
-        cache_key: tuple = (
-            cfg.name,
-            cfg.resolution,
-            cfg.version,
-            cfg.in_memory,
-            split,
-            limit,
-        )
-        if cache_key not in self._dataset_cache:
-            if cfg.datasets is None:
-                dataset_dir: Path = (
-                    get_settings().data_root
-                    / "datasets"
-                    / cfg.name
-                    / f"res{cfg.resolution:03d}"
-                    / f"v{cfg.version:03d}"
-                )
-                self._dataset_cache[cache_key] = OccupancyGridDataset(
-                    root=dataset_dir,
-                    split=split,
-                    in_memory=cfg.in_memory,
-                    limit=limit,
-                )
-            else:
-                dataset_dirs: list[Path] = [
-                    get_settings().data_root
-                    / "datasets"
-                    / name
-                    / f"res{cfg.resolution:03d}"
-                    / f"v{cfg.version:03d}"
-                    for name in cfg.datasets
-                ]
-                self._dataset_cache[cache_key] = ConcatOccupancyGridDataset(
-                    roots=dataset_dirs,
-                    split=split,
-                    in_memory=cfg.in_memory,
-                )
-        return self._dataset_cache[cache_key]
-
-    def clear_cache(self) -> None:
-        """Clear the dataset cache to free up memory."""
-        self._dataset_cache.clear()
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
 
     def build(
         self,
-        splits: tuple[Literal["train", "val", "test"], ...] | None = (
-            "train",
-            "val",
-            "test",
-        ),
-        config: DataConfig | None = None,
+        seed: int,
+        splits: tuple[Literal["train", "val", "test"], ...] = ("train", "val", "test"),
     ) -> tuple:
-        cfg: DataConfig = self._resolve_config(config)
+        seeds: dict[Literal["train", "val", "test"], int] = {
+            "train": seed,
+            "val": VAL_SEED,
+            "test": TEST_SEED,
+        }
         return tuple(
-            self._build_dataloader(self._get_dataset(cfg, split), cfg=cfg, split=split)
+            self._build_dataloader(
+                build_dataset(config=self.config, split=split),
+                seed=seeds[split],
+                split=split,
+            )
             for split in splits
         )
 
 
 class LossManager(ModuleManager[LossConfig]):
-    def build(self, config: LossConfig | None = None) -> torch.nn.Module:
-        cfg: LossConfig = self._resolve_config(config)
-        if cfg.type == "bce":
-            return torch.nn.BCEWithLogitsLoss()
-        if cfg.type == "bcedice":
-            return BCEDiceLoss(
-                bce_weight=cfg.bce_weight,
-                eps=cfg.eps,
-            )
-        raise ValueError(f"Unsupported loss function: {cfg.type}")
+    def build(self) -> torch.nn.Module:
+        cls = LOSSES.get(self.config.type)
+        if cls is None:
+            raise ValueError(f"Unsupported loss type: {self.config.type}")
+        return cls(**self.extract_kwargs(cls, self.config))
 
 
 class MetricManager(ModuleManager[MetricConfig]):
-    def build(
-        self, config: MetricConfig | None = None, loss_fn: torch.nn.Module | None = None
-    ) -> MetricCollection:
-        cfg: MetricConfig = self._resolve_config(config)
+    def build(self, loss_fn: torch.nn.Module | None = None) -> MetricCollection:
         return build_metrics(
             loss_fn=loss_fn,
-            threshold=cfg.threshold,
-            metrics=cfg.names,
+            threshold=self.config.threshold,
+            metrics=self.config.names,
         )
 
 
-class TrainManager:
-    def __init__(self, config: TrainConfig):
-        self.config: TrainConfig = config
-        self.model_manager: ModelManager = ModelManager(config=self.config.model)
-        self.optimizer_manager: OptimizerManager = OptimizerManager(
-            config=self.config.optimizer
-        )
-        self.lr_scheduler_manager: LRSchedulerManager = LRSchedulerManager(
-            config=self.config.lr_scheduler
-        )
-        self.metrics_manager: MetricManager = MetricManager(config=self.config.metrics)
-        self.data_manager: DataManager = DataManager(config=self.config.data)
-        self.loss_manager: LossManager = LossManager(config=self.config.loss)
-
-    def _get_callbacks(self, run_id: str | None = None) -> list:
+class TrainManager(BaseTrainManager[TrainConfig]):
+    def _get_callbacks(
+        self, cfg: TrainConfig, run_dir: Path, run: WandBRun | None
+    ) -> list:
         callbacks: list = []
-        if self.config.ckpt_every > 0:
-            base_dir: Path = self.config.ckpt_path or (get_settings().models_root)
-            checkpointer_save_dir: Path = (
-                base_dir
-                / "reconstruction"
-                / self.config.data.name
-                / (run_id or self.config.name)
-            )
-            callbacks.append(
-                Checkpointer(
-                    save_dir=checkpointer_save_dir,
-                    every_n_epochs=self.config.ckpt_every,
-                    metric="val/iou_occ",
-                    mode="max",
-                    save_to_wandb=self.config.wandb is not None,
-                )
-            )
-        if self.config.early_stopping_patience is not None:
+        if run is not None:
+            callbacks.append(WandBLogger())
+        if cfg.early_stopping_patience is not None:
             callbacks.append(
                 EarlyStopping(
-                    patience=self.config.early_stopping_patience,
-                    metric=self.config.early_stopping_metric,
-                    mode=self.config.early_stopping_mode,
+                    patience=cfg.early_stopping_patience,
+                    metric=cfg.early_stopping_metric,
+                    mode=cfg.early_stopping_mode,
+                )
+            )
+        if cfg.ckpt_every > 0:
+            callbacks.append(
+                Checkpointer(
+                    save_dir=run_dir,
+                    every_n_epochs=cfg.ckpt_every,
+                    metric="val/iou_occ",
+                    mode="max",
+                    save_to_wandb=run is not None,
+                )
+            )
+        if run is not None and cfg.image_every > 0:
+            dataset: ConcatDataset = build_dataset(config=cfg.data, split="val")
+            indices: np.ndarray = np.linspace(
+                0, len(dataset) - 1, num=cfg.num_images, dtype=int
+            )
+            x, y = OptimizedTactileCollate(
+                cfg.data.resolution, cfg.data.max_rays, seed=VAL_SEED, per_process=False
+            )([dataset[i] for i in indices])
+            callbacks.append(
+                WandBImageLogger(
+                    x=x,
+                    y=y,
+                    every_n_epochs=cfg.image_every,
+                    num_samples=cfg.num_images,
                 )
             )
         return callbacks
 
-    def _build_trackers(
-        self, loss_fn: torch.nn.Module
-    ) -> tuple[MetricTracker, MetricTracker]:
-        metrics: MetricCollection = self.metrics_manager.build(loss_fn=loss_fn)
-        return build_trackers(metrics=metrics, device=self.config.device)
-
-    def _resolve_train_config(self, overrides: dict[str, Any] | None) -> TrainConfig:
-        if not overrides:
-            return self.config
-        data: dict[str, Any] = self.config.model_dump(mode="python")
-        for key, value in overrides.items():
-            if "." in key:
-                section, field = key.split(".", 1)
-                if isinstance(data.get(section), dict):
-                    data[section][field] = value
-            elif key in data:
-                data[key] = value
-        return TrainConfig.model_validate(data)
-
-    def _build_modules(self, config: TrainConfig | None = None) -> tuple:
-        cfg: TrainConfig = config or self.config
-
-        torch.manual_seed(cfg.seed)
-        random.seed(cfg.seed)
-        np.random.seed(cfg.seed)
-
-        model: torch.nn.Module = self.model_manager.build(config=cfg.model)
-        train_dataloader, val_dataloader = self.data_manager.build(
-            config=cfg.data, splits=("train", "val")
+    def _build_modules(self, cfg: TrainConfig) -> tuple:
+        model: torch.nn.Module = ModelManager(cfg.model).build()
+        train_dataloader, val_dataloader = DataManager(cfg.data).build(
+            splits=("train", "val"), seed=cfg.seed
         )
-        loss_fn: torch.nn.Module = self.loss_manager.build(config=cfg.loss)
-        optimizer: torch.optim.Optimizer = self.optimizer_manager.build(
-            model=model, config=cfg.optimizer
+        # val_dataloader = list(val_dataloader) # Note: Activate this to fix casted rays -> how can we make this better?
+        loss_fn: torch.nn.Module = LossManager(cfg.loss).build()
+        optimizer: torch.optim.Optimizer = OptimizerManager(cfg.optimizer).build(
+            model=model
         )
-        lr_scheduler: torch.optim.lr_scheduler.LRScheduler | None = (
-            self.lr_scheduler_manager.build(
-                optimizer=optimizer, config=cfg.lr_scheduler
-            )
+        lr_scheduler: torch.optim.lr_scheduler.LRScheduler | None = LRSchedulerManager(
+            cfg.lr_scheduler
+        ).build(optimizer=optimizer)
+        scaler: torch.amp.GradScaler = torch.amp.GradScaler(
+            "cuda", enabled=cfg.use_amp and cfg.device.type == "cuda"
         )
-        train_tracker, val_tracker = self._build_trackers(loss_fn=loss_fn)
+        metrics = MetricManager(cfg.metrics).build(loss_fn=loss_fn)
+        train_tracker, val_tracker = build_trackers(metrics=metrics, device=cfg.device)
+
         return (
             model,
             train_dataloader,
@@ -333,157 +232,40 @@ class TrainManager:
             loss_fn,
             optimizer,
             lr_scheduler,
+            scaler,
             train_tracker,
             val_tracker,
         )
 
-    def _with_wandb(self) -> WandBRun:
-        wandb_run_name: str = self.config.wandb.run_name or self.config.name
-        return WandBRun(
-            project=self.config.wandb.project,
-            entity=self.config.wandb.entity,
-            id=self.config.wandb.run_id,
-            name=wandb_run_name,
-            config=self.config.model_dump(mode="json"),
+    def _train(self, cfg: TrainConfig, run_dir: Path, run: WandBRun | None) -> None:
+        (
+            model,
+            train_loader,
+            val_loader,
+            loss_fn,
+            optimizer,
+            lr_scheduler,
+            scaler,
+            train_tracker,
+            val_tracker,
+        ) = self._build_modules(cfg)
+
+        state: TrainState = TrainState(
+            epoch=0,
+            model=model,
+            optimizer=optimizer,
+            lr_scheduler=lr_scheduler,
+            scaler=scaler,
+            callbacks=self._get_callbacks(cfg, run_dir, run),
         )
 
-    def train(self):
-        ctx: Any = (
-            nullcontext(None) if self.config.wandb is None else self._with_wandb()
+        train(
+            state=state,
+            train_dataloader=train_loader,
+            val_dataloader=val_loader,
+            loss_fn=loss_fn,
+            train_tracker=train_tracker,
+            val_tracker=val_tracker,
+            epochs=cfg.epochs,
+            device=cfg.device,
         )
-        with ctx as wandb_run:
-            run_id: str = (
-                wandb_run.run.id if wandb_run is not None else self.config.name
-            )
-            callbacks: list = self._get_callbacks(run_id=run_id)
-            if wandb_run is not None:
-                callbacks.append(wandb_run)
-
-            (
-                model,
-                train_dataloader,
-                val_dataloader,
-                loss_fn,
-                optimizer,
-                lr_scheduler,
-                train_tracker,
-                val_tracker,
-            ) = self._build_modules()
-            train(
-                model=model,
-                train_dataloader=train_dataloader,
-                val_dataloader=val_dataloader,
-                loss_fn=loss_fn,
-                optimizer=optimizer,
-                train_tracker=train_tracker,
-                val_tracker=val_tracker,
-                epochs=self.config.epochs,
-                device=self.config.device,
-                lr_scheduler=lr_scheduler,
-                callbacks=callbacks,
-                use_amp=self.config.use_amp,
-            )
-
-    @staticmethod
-    def _skip_run(wandb_run: WandBRun, reason: str) -> None:
-        print(f"Skipping run: {reason}")
-        wandb_run.run.summary["skipped"] = True
-        wandb_run.run.summary["skip_reason"] = reason
-        wandb_run.run.tags = (*wandb_run.run.tags, "skipped")
-
-    @staticmethod
-    def _cleanup() -> None:
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-
-    def _sweep(self):
-        with WandBRun() as wandb_run:
-            run_config: dict = dict(wandb_run.run.config)
-            try:
-                train_config: TrainConfig = self._resolve_train_config(run_config)
-            except ValueError as e:
-                self._skip_run(wandb_run, f"Invalid sweep config: {e}")
-                return
-
-            wandb_run.run.config.update(
-                train_config.model_dump(mode="json"),
-                allow_val_change=False,
-            )
-            callbacks = [wandb_run]
-            modules = None
-            try:
-                modules = self._build_modules(config=train_config)
-            except ValueError as e:
-                self._skip_run(wandb_run, f"Invalid model/build config: {e}")
-                return
-
-            try:
-                (
-                    model,
-                    train_dataloader,
-                    val_dataloader,
-                    loss_fn,
-                    optimizer,
-                    lr_scheduler,
-                    train_tracker,
-                    val_tracker,
-                ) = modules
-                train(
-                    model=model,
-                    train_dataloader=train_dataloader,
-                    val_dataloader=val_dataloader,
-                    loss_fn=loss_fn,
-                    optimizer=optimizer,
-                    train_tracker=train_tracker,
-                    val_tracker=val_tracker,
-                    epochs=train_config.epochs,
-                    device=train_config.device,
-                    lr_scheduler=lr_scheduler,
-                    callbacks=callbacks,
-                    use_amp=train_config.use_amp,
-                )
-            finally:
-                self._cleanup()
-
-    def sweep(self):
-        if self.config.sweep is None:
-            raise ValueError(
-                "Sweep config is not set. Please provide a sweep config to run a hyperparameter sweep."
-            )
-        if self.config.wandb is None:
-            raise ValueError(
-                "WandB config is not set. Please provide a WandB config to run a hyperparameter sweep."
-            )
-        sweep: dict = self.config.sweep.to_wandb_sweep()
-        sweep["name"] = self.config.name
-        sweep["project"] = self.config.wandb.project
-        sweep["entity"] = self.config.wandb.entity
-
-        sweep_id: str = wandb.sweep(
-            sweep=sweep,  # TODO: Make sure this method converts the SweepConfig to a valid WandB sweep config dictionary.
-            project=self.config.wandb.project,
-            entity=self.config.wandb.entity,
-        )
-        wandb.agent(
-            sweep_id=sweep_id,
-            function=self._sweep,
-            count=self.config.sweep.num_runs,
-            project=self.config.wandb.project,
-            entity=self.config.wandb.entity,
-        )
-
-
-# class InferenceManager:
-#     def __init__(self, model_config: ModelConfig, device: torch.device):
-#         self.model_manager: ModelManager = ModelManager(
-#             model_config=model_config, device=device
-#         )
-
-#     def load_model(self, checkpoint_path: Path) -> torch.nn.Module:
-#         """Load a model from a checkpoint."""
-#         checkpoint: dict = torch.load(checkpoint_path, map_location="cpu")
-#         model_config: dict = checkpoint["model_config"]
-#         model: torch.nn.Module = self.model_manager.from_dict(model_config)
-#         model.load_state_dict(checkpoint["model_state_dict"])
-#         return model

@@ -39,7 +39,9 @@ def dataset_dir(dataset: str, resolution: int) -> Path:
     return get_settings().data_root / "datasets" / dataset / f"res{resolution:03d}"
 
 
-def versioned_dir(base_path: Path, version: str) -> Path:
+def versioned_dir(base_path: Path, version: int | str) -> Path:
+    if isinstance(version, int):
+        version = f"v{version:03d}"
     if not _VERSION_RE.match(version):
         raise ValueError(f"Version must look like 'v001', got {version!r}")
     return base_path / version

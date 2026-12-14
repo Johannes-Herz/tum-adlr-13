@@ -52,7 +52,7 @@ def _git_blob_sha1(path: Path) -> str:
     return digest.hexdigest()
 
 
-class DatasetManager:
+class DatasetHub:
     """Keeps a local dataset folder in sync with a Hugging Face dataset repo.
 
     Sync is explicit: `pull` goes remote -> local, `push` goes local -> remote.

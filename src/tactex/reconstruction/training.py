@@ -2,31 +2,26 @@ from collections.abc import Callable
 from typing import Any
 
 import torch
-from torch import nn, optim
+from torch import optim
 from torch.utils.data import DataLoader
 from torchmetrics import MetricTracker
 from tqdm.auto import tqdm
 
-from tactex.reconstruction.callbacks import EarlyStopping, TrainingCallback
+from tactex.reconstruction.callbacks import EarlyStopping, TrainState
 from tactex.reconstruction.evaluation import evaluate
 from tactex.timings import timed
 
 
 @timed()
 def train(
-    model: nn.Module,
+    state: TrainState,
     train_dataloader: DataLoader,
     val_dataloader: DataLoader,
     loss_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
-    optimizer: optim.Optimizer,
     train_tracker: MetricTracker,
     val_tracker: MetricTracker,
     epochs: int,
     device: torch.device,
-    lr_scheduler: optim.lr_scheduler.LRScheduler | None = None,
-    start_epoch: int | None = None,
-    callbacks: list[TrainingCallback] | None = None,
-    use_amp: bool = False,
 ) -> None:
     """Train a model and track training and validation metrics per epoch.
 
@@ -60,20 +55,28 @@ def train(
         None. Results are available through ``train_tracker`` and ``val_tracker``
         (e.g. ``compute_all()``, ``best_metric()``).
     """
+    model, optimizer, lr_scheduler, scaler = (
+        state.model,
+        state.optimizer,
+        state.lr_scheduler,
+        state.scaler,
+    )
+
     model.to(device)
     train_tracker.to(device)
     val_tracker.to(device)
 
-    amp_enabled: bool = use_amp and device.type == "cuda"
-    scaler: torch.amp.GradScaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
-
-    start: int = train_tracker.n_steps if start_epoch is None else start_epoch
+    amp_enabled: bool = state.scaler.is_enabled()
 
     with tqdm(
-        range(start, start + epochs), desc="Training...", unit="epoch", leave=True
+        range(state.epoch, state.epoch + epochs),
+        desc="Training...",
+        unit="epoch",
+        leave=True,
     ) as epoch_tqdm:
         for epoch in epoch_tqdm:
             # --- Training ---
+            state.epoch = epoch
             model.train()
             train_tracker.increment()
 
@@ -111,7 +114,13 @@ def train(
 
             # --- Evaluation ---
             val_tracker.increment()
-            evaluate(model, val_dataloader, val_tracker, device, use_amp=use_amp)
+            evaluate(
+                model,
+                val_dataloader,
+                val_tracker,
+                device,
+                use_amp=state.scaler.is_enabled(),
+            )
 
             # ---- Report ----
             results: dict[str, Any] = {
@@ -131,27 +140,17 @@ def train(
                 else:
                     lr_scheduler.step()
 
-            if callbacks is not None:
+            if state.callbacks is not None:
                 with timed("train.callbacks"):
-                    for callback in callbacks:
-                        callback.on_epoch_end(
-                            epoch=epoch,
-                            metrics=results,
-                            model=model,
-                            optimizer=optimizer,
-                            lr_scheduler=lr_scheduler,
-                        )
+                    for callback in state.callbacks:
+                        callback.on_epoch_end(state, metrics=results)
                 if any(
                     isinstance(cb, EarlyStopping) and cb.should_stop()
-                    for cb in callbacks
+                    for cb in state.callbacks
                 ):
                     break
 
-        if callbacks is not None:
+        if state.callbacks is not None:
             with timed("train.callbacks"):
-                for callback in callbacks:
-                    callback.on_training_end(
-                        model,
-                        optimizer,
-                        lr_scheduler,
-                    )
+                for callback in state.callbacks:
+                    callback.on_training_end(state)

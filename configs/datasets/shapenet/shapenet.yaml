@@ -1,0 +1,10 @@
+categories:
+  - "03797390"
+  - "03928116"
+resolution: 64
+samples_per_object: 5
+scale_range: [0.6, 1.0]
+padding: 2
+max_objects: null
+split_ratios: [0.8, 0.1, 0.1]
+seed: 42

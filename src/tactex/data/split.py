@@ -86,13 +86,13 @@ def load_split_indices(split_path: Path) -> dict[str, np.ndarray]:
         return {name: saved_splits[name] for name in ("train", "val", "test")}
 
 
-def get_dataset_path(config: dict) -> Path:
+def get_dataset_path(config: dict) -> tuple[Path, dict]:
     """
     Args:
         config: Dictionary containg dataset configurations.
             Expects single a single category under "category"
     Returns:
-        Path to the dataset.
+        Path to the dataset and its metadata.
     """
     input_dir = category_dir(
         config["source"], config["category"], full_grid=True, extracted=False
@@ -110,15 +110,17 @@ def get_dataset_path(config: dict) -> Path:
     if not dataset_path.is_file():
         raise FileNotFoundError(f"Dataset {dataset_path} does not exist")
 
-    metadata_path = input_dir / "metadata.json"
+    return dataset_path, load_grid_metadata(dataset_path)
+
+
+def load_grid_metadata(dataset_path: Path) -> dict:
+    metadata_path = dataset_path.with_name("metadata.json")
     if not metadata_path.is_file():
         raise FileNotFoundError(
             f"Metadata for dataset is missing. {metadata_path} does not exist"
         )
-    with (metadata_path).open(encoding="utf-8") as file:
-        metadata = json.load(file)
-
-    return dataset_path, metadata
+    with metadata_path.open(encoding="utf-8") as file:
+        return json.load(file)
 
 
 def load_dataset_splits(

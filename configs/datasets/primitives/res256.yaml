@@ -1,0 +1,38 @@
+seed: 1000
+split_ratios: [0.8, 0.1, 0.1]
+
+grid_config:
+  resolution: 256
+
+primitive_configs:
+  - primitive: circle
+    num_samples: 2500
+    min_radius: 0.1
+
+  - primitive: rectangle
+    num_samples: 5000
+    min_size: 0.1
+
+  - primitive: triangle
+    num_samples: 6000
+    min_area: 0.05
+    min_height: 0.15
+
+  - primitive: polygon
+    num_samples: 15000
+    max_concavity: 0.75
+
+  - primitive: capsule
+    num_samples: 6000
+    min_radius: 0.05
+
+  - primitive: blob
+    num_samples: 15000
+
+  - primitive: ellipse
+    num_samples: 5000
+    min_semi_axis: 0.1
+
+  - primitive: arc
+    num_samples: 10000
+    min_thickness: 0.05

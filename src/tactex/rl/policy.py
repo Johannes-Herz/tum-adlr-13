@@ -2,7 +2,6 @@ from abc import ABC, abstractmethod
 
 import gymnasium as gym
 import numpy as np
-import torch
 
 from tactex.rl.actions import Action, ActionMapper
 from tactex.rl.observation import Observation
@@ -126,13 +125,3 @@ class UncertaintyGreedyPolicy(TactexPolicy):
 
     def reset(self) -> None:
         pass
-
-
-class ModelPolicy(TactexPolicy):
-    def __init__(self, action_mapper: ActionMapper, model: torch.nn.Module):
-        super().__init__(action_mapper)
-        self.model = model
-
-    def act(self, observation: Observation) -> Action:
-        with torch.no_grad():
-            return self.model(torch.from_numpy(observation)).cpu().numpy()

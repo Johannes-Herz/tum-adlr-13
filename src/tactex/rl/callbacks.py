@@ -1,8 +1,57 @@
+from pathlib import Path
+
 import numpy as np
 import wandb
-from stable_baselines3.common.callbacks import BaseCallback
+from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 
+from tactex.reconstruction.callbacks import Checkpointer
 from tactex.rl.env import TactexEnv
+
+
+class SB3Checkpointer(BaseCallback):
+    """Saves latest.zip every n steps and at the end, best.zip whenever the
+    EvalCallback finds a new best mean reward, and uploads both to wandb at the end.
+
+    Must come after the EvalCallback in the callback list.
+    """
+
+    def __init__(
+        self,
+        eval_callback: EvalCallback,
+        save_dir: Path,
+        every_n_steps: int,
+        save_to_wandb: bool,
+    ) -> None:
+        super().__init__()
+        self.eval_callback: EvalCallback = eval_callback
+        self.save_dir: Path = save_dir
+        self.every_n_steps: int = every_n_steps
+        self.save_to_wandb: bool = save_to_wandb
+        self.best_mean_reward: float = -np.inf
+        self.save_dir.mkdir(parents=True, exist_ok=True)
+
+    def _save_wandb_artifact(self, path: Path, alias: str) -> None:
+        artifact = wandb.Artifact(
+            name=Checkpointer.checkpoint_name(wandb.run.id, None), type="model"
+        )
+        artifact.add_file(str(path), name=path.name)
+        wandb.run.log_artifact(artifact, aliases=[alias])
+
+    def _on_step(self) -> bool:
+        if self.n_calls % self.every_n_steps == 0:
+            self.model.save(self.save_dir / "latest.zip")
+        if self.eval_callback.best_mean_reward > self.best_mean_reward:
+            self.best_mean_reward = self.eval_callback.best_mean_reward
+            self.model.save(self.save_dir / "best.zip")
+        return True
+
+    def _on_training_end(self) -> None:
+        self.model.save(self.save_dir / "latest.zip")
+        if self.save_to_wandb and wandb.run is not None:
+            for alias in ("best", "latest"):
+                path: Path = self.save_dir / f"{alias}.zip"
+                if path.exists():
+                    self._save_wandb_artifact(path, alias=alias)
 
 
 class SB3WandBVideoCallback(BaseCallback):

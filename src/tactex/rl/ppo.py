@@ -9,6 +9,7 @@ from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
 from tactex.rl.env import TactexEnv
 from tactex.rl.networks import ActorNetwork, CriticNetwork
 from tactex.rl.observation import Observation
+from tactex.rl.utils import grid_iou
 
 
 class PPOAgent:
@@ -70,6 +71,10 @@ class PPOAgent:
 
         return actions, log_probs, values
 
+    def sample_angles(self, observations: Observation) -> np.ndarray:
+        distribution = self.actor(self._observations_to_tensor(observations))
+        return distribution.sample().remainder(math.tau).cpu().numpy()
+
     def step_env(self) -> dict:
         """
         Single step in the environment and store the transition in the buffer.
@@ -83,6 +88,11 @@ class PPOAgent:
         next_observations, rewards, terminateds, truncateds, infos = self.envs.step(
             env_action
         )
+
+        # Measure each reconstruction against its target before any reset.
+        infos["iou_per_env"] = grid_iou(
+            next_observations["predictions"][:, 0], self.envs.state.occupancy_grids
+        ).astype(np.float32)
 
         # Convert to tensors
         rewards = torch.as_tensor(rewards, dtype=torch.float32, device=self.device)

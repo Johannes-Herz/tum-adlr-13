@@ -5,8 +5,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from gymnasium.vector.utils import batch_space
+from torch.utils.data import ConcatDataset
 
-from tactex.reconstruction.data import OccupancyGridDataset
 from tactex.rl.actions import Action, ActionMapper
 from tactex.rl.observation import ObservationMapper
 from tactex.rl.rewards import RewardFunction
@@ -19,7 +19,7 @@ class TactexEnv(gym.vector.VectorEnv):
     def __init__(
         self,
         num_envs: int,
-        dataset: OccupancyGridDataset,
+        dataset: ConcatDataset,
         reconstruction_model: torch.nn.Module,
         max_rays: int,
         reward_function: RewardFunction,
@@ -29,7 +29,7 @@ class TactexEnv(gym.vector.VectorEnv):
     ):
         super().__init__()
         self.num_envs: int = num_envs
-        self.dataset: OccupancyGridDataset = dataset
+        self.dataset: ConcatDataset = dataset
         self.reconstruction_model: torch.nn.Module = reconstruction_model
         self.max_rays: int = max_rays
         self.reward_function: RewardFunction = reward_function
@@ -77,7 +77,8 @@ class TactexEnv(gym.vector.VectorEnv):
         )
 
         prev_state: TactexState = self.state.copy()
-        self.state.update(traversal_grids=traversal_grids)
+        angles_deg = np.degrees(self.action_mapper.to_angles(action))
+        self.state.update(traversal_grids=traversal_grids, angles_deg=angles_deg)
         self.state.predictions = self._reconstruct(
             traversal_grids=self.state.traversal_grids
         )
@@ -89,13 +90,15 @@ class TactexEnv(gym.vector.VectorEnv):
             [self.state.step >= self.state.max_steps] * B, axis=0
         )
         truncated: bool = np.stack([False] * B, axis=0)
+        info = self._info()
+        info["contact_hit"] = traversal_grids[:, 0].any(axis=(1, 2))
 
         return (
             self.observation_mapper.from_state(self.state),
             reward,
             terminated,
             truncated,
-            self._info(),
+            info,
         )
 
     def reset(
@@ -113,7 +116,7 @@ class TactexEnv(gym.vector.VectorEnv):
                 size=self.num_envs,
                 replace=len(self.dataset) < self.num_envs,
             )
-        occupancy_grids: np.ndarray = self.dataset[indices].astype(np.bool)
+        occupancy_grids: np.ndarray = np.stack([self.dataset[int(i)] for i in indices])
         _zeros: np.ndarray = np.zeros_like(occupancy_grids)
         _ones: np.ndarray = np.ones_like(occupancy_grids)
         traversal_grids: np.ndarray = np.stack([_zeros, _zeros, _ones], axis=1).astype(
@@ -126,6 +129,10 @@ class TactexEnv(gym.vector.VectorEnv):
             predictions,
             step=0,
             max_steps=self.max_rays,
+            ray_angles_deg=np.empty((len(indices), self.max_rays, 2), dtype=np.float32),
+            ray_contact_points=np.full(
+                (len(indices), self.max_rays, 2), -1, dtype=np.int32
+            ),
         )
         return self.observation_mapper.from_state(self.state), self._info()
 

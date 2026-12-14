@@ -1,0 +1,13 @@
+name: null  # null auto-joins source names with "-", e.g. "circle-rectangle"
+resolution: 64
+version: 1
+balanced: true
+shuffle: true
+seed: 42
+overwrite: false
+
+sources:
+  - name: "circle"
+    version: 1
+  - name: "rectangle"
+    version: 1

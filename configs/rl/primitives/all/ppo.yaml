@@ -1,0 +1,51 @@
+# SB3 PPO on all 8 primitives, using the ResUNet from reconstruction/primitives/all/train.yaml.
+name: ppo_primitives_res64
+seed: 42
+device: cuda
+ckpt_every: 20000        # env steps between eval + latest.zip (eval: 128 val episodes)
+ckpt_path: null
+video_every: 50000
+
+data:
+  type: presplit
+  datasets:
+    - {name: arc,       version: 1, limits: {val: 256}}
+    - {name: blob,      version: 1, limits: {val: 256}}
+    - {name: capsule,   version: 1, limits: {val: 256}}
+    - {name: circle,    version: 1, limits: {val: 256}}
+    - {name: ellipse,   version: 1, limits: {val: 256}}
+    - {name: polygon,   version: 1, limits: {val: 256}}
+    - {name: rectangle, version: 1, limits: {val: 256}}
+    - {name: triangle,  version: 1, limits: {val: 256}}
+  resolution: 64          # must match the reconstructor
+  in_memory: true
+
+reconstructor:
+  model:
+    type: resunet         # architecture is read from the checkpoint
+    ckpt_path: wandb://tum-adlr-13/primitives/ztllhw8c:best
+
+reward:
+  iou: {soft: true, threshold: 0.5, eps: 1.0e-8}
+  empty_ray: {weight: 0.05}
+
+action:
+  type: direction.vector
+
+env:
+  num_envs: 16
+  max_rays: 20
+
+algorithm:
+  type: sb3.ppo
+  total_timesteps: 2000000
+  learning_rate: 3.0e-4
+  n_steps: 128            # rollout = 16 x 128 = 2048 steps
+  batch_size: 256
+  ent_coef: 0.01
+  features_extractor: cnn
+  features_dim: 256
+
+wandb:
+  entity: tum-adlr-13
+  project: primitives
