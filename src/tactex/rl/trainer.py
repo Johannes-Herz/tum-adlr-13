@@ -436,6 +436,8 @@ class PPOTrainer:
 
         num_rollouts = self.config.ppo.num_rollouts
         val_every = self.config.ppo.val_every
+        best_iou = -1.0
+        best_state = None
         progress_bar = tqdm(
             range(1, num_rollouts + 1), desc="PPO training", unit="rollout"
         )
@@ -455,6 +457,13 @@ class PPOTrainer:
             learning_metrics = self.learning_phase()
             if val_every and (rollout % val_every == 0 or rollout == num_rollouts):
                 rollout_metrics.update(self.validation_phase())
+                score = rollout_metrics["val/final_iou_mean"]
+                if score > best_iou:
+                    best_iou = score
+                    best_state = {
+                        key: value.to("cpu", copy=True)
+                        for key, value in self.actor.state_dict().items()
+                    }
 
             progress_bar.set_postfix(
                 steps=num_timesteps,
@@ -476,10 +485,12 @@ class PPOTrainer:
         run_name = (run.name if run is not None else None) or self.config.name
         actor_dir = get_settings().models_root / "ppo_custom" / run_name
         actor_dir.mkdir(parents=True, exist_ok=True)
-        actor_path = actor_dir / "ppo_actor.pt"
+        actor_path = actor_dir / (
+            "best.pt" if best_state is not None else "ppo_actor.pt"
+        )
         torch.save(
             {
-                "model_state_dict": self.actor.state_dict(),
+                "model_state_dict": best_state or self.actor.state_dict(),
                 "in_channels": self.actor.in_channels,
             },
             actor_path,
