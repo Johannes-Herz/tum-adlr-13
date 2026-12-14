@@ -7,6 +7,7 @@ from matplotlib.collections import LineCollection
 from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
 
+from tactex.rl.utils import grid_iou
 from tactex.sensing.raycasting import rays_from_angles
 
 
@@ -15,14 +16,6 @@ class PolicyResult(NamedTuple):
     angles: np.ndarray  # (grids, rays, 2), degrees
     contacts: np.ndarray  # (examples, rays, 2)
     snapshots: dict[int, np.ndarray]  # ray count -> predictions for the examples
-
-
-def grid_iou(prediction: np.ndarray, target: np.ndarray) -> np.ndarray:
-    """Threshold at 0.5, as in PPO training, and score each grid separately."""
-    occupied = prediction > 0.5
-    intersection = (occupied & target).sum(axis=(-2, -1))
-    union = (occupied | target).sum(axis=(-2, -1))
-    return intersection / np.maximum(union, 1)
 
 
 def plot_iou(
