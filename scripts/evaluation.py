@@ -28,10 +28,10 @@ from tactex.rl.manager import (
 from tactex.rl.networks import ActorNetwork
 from tactex.rl.observation import Observation, ObservationMapper
 from tactex.rl.policy import TactexPolicy
+from tactex.rl.utils import grid_iou
 from tactex.settings import get_settings
 from tactex.visualization.policies import (
     PolicyResult,
-    grid_iou,
     plot_angles,
     plot_comparison,
     plot_iou,
