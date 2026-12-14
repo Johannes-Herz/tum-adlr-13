@@ -77,7 +77,8 @@ class TactexEnv(gym.vector.VectorEnv):
         )
 
         prev_state: TactexState = self.state.copy()
-        self.state.update(traversal_grids=traversal_grids)
+        angles_deg = np.degrees(self.action_mapper.to_angles(action))
+        self.state.update(traversal_grids=traversal_grids, angles_deg=angles_deg)
         self.state.predictions = self._reconstruct(
             traversal_grids=self.state.traversal_grids
         )
@@ -89,13 +90,15 @@ class TactexEnv(gym.vector.VectorEnv):
             [self.state.step >= self.state.max_steps] * B, axis=0
         )
         truncated: bool = np.stack([False] * B, axis=0)
+        info = self._info()
+        info["contact_hit"] = traversal_grids[:, 0].any(axis=(1, 2))
 
         return (
             self.observation_mapper.from_state(self.state),
             reward,
             terminated,
             truncated,
-            self._info(),
+            info,
         )
 
     def reset(
@@ -126,6 +129,10 @@ class TactexEnv(gym.vector.VectorEnv):
             predictions,
             step=0,
             max_steps=self.max_rays,
+            ray_angles_deg=np.empty((len(indices), self.max_rays, 2), dtype=np.float32),
+            ray_contact_points=np.full(
+                (len(indices), self.max_rays, 2), -1, dtype=np.int32
+            ),
         )
         return self.observation_mapper.from_state(self.state), self._info()
 

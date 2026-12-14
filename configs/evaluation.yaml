@@ -1,0 +1,13 @@
+# Dataset, U-Net, action space, ray budget and seed come from this training config.
+ppo_config: configs/ppo.yaml
+
+# Set either run_name or actor_path. With both null, use the most recently
+# modified actor under models_root/ppo_custom (best.pt or legacy ppo_actor.pt).
+run_name: custom_ppo_ppo_['03797390', '04225987']_res64_20261212_1113
+actor_path: null
+
+unet_path: null  # Override the U-Net checkpoint from ppo_config.
+device: null     # Use the training device, falling back to CPU if CUDA is unavailable.
+split: val       # val or test
+num_envs: null   # Total grids per policy. null uses all grids within the split limits.
+only_ppo: true   # Set to false to also evaluate the four heuristic baselines.

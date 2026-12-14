@@ -136,9 +136,7 @@ def main() -> None:
     for category in categories:
         dataset_path, metadata = input_dataset({**data_config, "category": category})
 
-        split_dir = (
-            output_dir if len(categories) == 1 else output_dir / "splits" / category
-        )
+        split_dir = output_dir / "splits" / category
 
         if checkpoint is None:
             splits = split_indices(

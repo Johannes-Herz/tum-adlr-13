@@ -22,14 +22,18 @@ dataset:
 
 reconstructor:
   model:
-    type: resunet
-    checkpoint_path: reconstruction/03624134/d3w858hy/best.pt
+    type: unet
+    checkpoint_path: "/home/tobias-witteler/models/shapenet/03797390_04225987/res064/v001/unet_037397390-04225987_sweep_20261128T133258Z_3krfu6jc/checkpoints_20261128T133258Z_3krfu6jc/best.pt"
 
 reward:
   type: iou
   soft: true
   threshold: 0.5
   empty_ray_penalty: 0.05
+  repeat_ray_penalty: 0.03
+  repeat_ray_tolerance_deg: 15.0
+  near_contact_penalty: 0.015
+  near_contact_threshold: 5.0     # Radius in pixels around contact point
   eps: 1.0e-8
   scale: 100
 
@@ -51,14 +55,15 @@ algorithm:
   sb3: false
   checkpoint_path: null
   learning_rate: 3.0e-4
-  n_steps: 128                # in custom ppo: num_steps_per_rollout || batch_size = n_steps * num_envs
+  n_steps: 200                # in custom ppo: num_steps_per_rollout || batch_size = n_steps * num_envs
   ent_coef: 0.01
 
 ppo:
   custom: true
-  epochs_per_rollout: 4
-  num_minibatches: 4          # minibatch_size = batch_size / num_minibatches
+  epochs_per_rollout: 8
+  num_minibatches: 10          # minibatch_size = batch_size / num_minibatches
   num_rollouts: 50
+  val_every: 1  # Rollouts between validations, 0 disables validation
   end_lr: 1.0e-7
   clip_eps: 0.2
   vf_coeff: 0.2
@@ -73,6 +78,6 @@ ppo:
 
 wandb:
   entity: tum-adlr-13
-  project: ppo_agent
+  project: ppo_custom
   run_id: null
   run_name: null
