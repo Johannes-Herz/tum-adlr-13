@@ -63,6 +63,7 @@ ppo:
   epochs_per_rollout: 8
   num_minibatches: 10          # minibatch_size = batch_size / num_minibatches
   num_rollouts: 50
+  val_every: 1  # Rollouts between validations, 0 disables validation
   end_lr: 1.0e-7
   clip_eps: 0.2
   vf_coeff: 0.2

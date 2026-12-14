@@ -138,6 +138,7 @@ class PPOConfig(FileConfig):
     epochs_per_rollout: int = Field(default=4, gt=0)
     num_minibatches: int = Field(default=4, gt=0)
     num_rollouts: int = Field(default=50, gt=0)
+    val_every: int = Field(default=5, ge=0)
     end_lr: float = Field(default=1e-7, gt=0)
     clip_eps: float = Field(default=0.2, gt=0)
     vf_coeff: float = Field(default=0.2, ge=0)
