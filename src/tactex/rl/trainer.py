@@ -26,7 +26,8 @@ from tactex.rl.ppo_objectives import (
     calc_von_mises_entropy,
 )
 from tactex.rl.training import create_optimizer
-from tactex.settings import get_settings
+from tactex.rl.utils import grid_iou
+from tactex.settings import VAL_SEED, get_settings
 
 
 def _load_grid_split(
@@ -148,9 +149,10 @@ def loss_from_probabilities(probabilities: Tensor, targets: Tensor) -> Tensor:
 
 
 class PPOTrainer:
-    def __init__(self, config: TrainConfig, envs: TactexEnv):
+    def __init__(self, config: TrainConfig, envs: TactexEnv, eval_env: TactexEnv):
         self.config = config
         self.envs = envs
+        self.eval_env = eval_env
         # self.run_name = (
         #     f"{config.wandb.project}_seed{config.seed}_{time.strftime('%Y%m%d_%H%M%S')}"
         # )
@@ -269,6 +271,42 @@ class PPOTrainer:
                     for name, value in self.reconstruction_metrics.compute().items()
                 }
             )
+        return metrics
+
+    @torch.inference_mode()
+    def validation_phase(self) -> dict[str, float]:
+        eval_env = self.eval_env
+        indices = np.arange(len(eval_env.dataset))
+        if not len(indices):
+            raise ValueError("Empty validation split.")
+        iou = np.zeros(eval_env.max_rays)
+        was_training = self.actor.training
+        self.actor.eval()
+        try:
+            with torch.random.fork_rng():
+                torch.manual_seed(VAL_SEED)
+                for start in range(0, len(indices), eval_env.num_envs):
+                    obs, _ = eval_env.reset(
+                        indices=indices[start : start + eval_env.num_envs]
+                    )
+                    for step in range(eval_env.max_rays):
+                        angles = self.agent.sample_angles(obs)
+                        obs, *_ = eval_env.step(
+                            eval_env.action_mapper.from_angles(angles)
+                        )
+                        iou[step] += grid_iou(
+                            obs["predictions"][:, 0], eval_env.state.occupancy_grids
+                        ).sum()
+        finally:
+            self.actor.train(was_training)
+        iou /= len(indices)
+        metrics = {
+            "val/iou_mean": float(iou.mean()),
+            "val/final_iou_mean": float(iou[-1]),
+        }
+        for step in (5, 10):
+            if step <= eval_env.max_rays:
+                metrics[f"val/iou_after_{step}_rays"] = float(iou[step - 1])
         return metrics
 
     def collect_episode_metrics(self) -> dict[str, float]:
@@ -396,13 +434,12 @@ class PPOTrainer:
         start_time = time.perf_counter()
         start_step = self.agent.step
 
+        num_rollouts = self.config.ppo.num_rollouts
+        val_every = self.config.ppo.val_every
         progress_bar = tqdm(
-            range(self.config.ppo.num_rollouts),
-            desc="PPO training",
-            unit="rollout",
+            range(1, num_rollouts + 1), desc="PPO training", unit="rollout"
         )
-
-        for _ in progress_bar:
+        for rollout in progress_bar:
             rollout_metrics = self.rollout_phase()
             episode_metrics = self.collect_episode_metrics()
             episode_metrics["rollout/reward_mean"] = (
@@ -416,6 +453,8 @@ class PPOTrainer:
             # Diese LR wird für das anstehende Update verwendet.
             learning_rate = self.optimizer.param_groups[0]["lr"]
             learning_metrics = self.learning_phase()
+            if val_every and (rollout % val_every == 0 or rollout == num_rollouts):
+                rollout_metrics.update(self.validation_phase())
 
             progress_bar.set_postfix(
                 steps=num_timesteps,
