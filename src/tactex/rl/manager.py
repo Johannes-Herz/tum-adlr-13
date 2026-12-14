@@ -469,21 +469,6 @@ class TrainManager:
             config=cfg.env,
         )
 
-        # Return early for custom PPO, does SB3 policy and algorithm
-        if cfg.ppo is not None and cfg.ppo.custom:
-            return (
-                reward,
-                observation_mapper,
-                action_mapper,
-                reconstructor,
-                train_dataset,
-                val_dataset,
-                env,
-                None,  # eval_env
-                None,  # policy
-                None,  # algorithm
-            )
-
         eval_env: TactexEnv | VecEnv = self.env_manager.build(
             dataset=val_dataset,
             reconstruction_model=reconstructor,
@@ -493,6 +478,21 @@ class TrainManager:
             resolution=cfg.dataset.resolution,
             config=cfg.env,
         )
+
+        # Return early for custom PPO, SB3 policy and algorithm not implemented for custom PPO
+        if cfg.ppo is not None and cfg.ppo.custom:
+            return (
+                reward,
+                observation_mapper,
+                action_mapper,
+                reconstructor,
+                train_dataset,
+                val_dataset,
+                env,
+                eval_env,
+                None,  # policy
+                None,  # algorithm
+            )
 
         if isinstance(eval_env, VecEnv):
             eval_env.seed(VAL_SEED)
@@ -558,7 +558,9 @@ class TrainManager:
             ) = self._build_modules()
 
             if self.config.ppo is not None and self.config.ppo.custom:
-                ppo_trainer = PPOTrainer(config=self.config, envs=env)
+                ppo_trainer = PPOTrainer(
+                    config=self.config, envs=env, eval_env=eval_env
+                )
                 run = wandb_run.run if wandb_run is not None else None
 
                 # For now, use same logger as sb3
