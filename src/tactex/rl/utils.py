@@ -1,7 +1,14 @@
+from pathlib import Path
+
 import numpy as np
 import torch
 from jaxtyping import Bool, Float
 from torch import Tensor
+
+
+def actor_checkpoint(run_dir: Path) -> Path:
+    best = run_dir / "best.pt"
+    return best if best.is_file() else run_dir / "ppo_actor.pt"
 
 
 def grid_iou(prediction: np.ndarray, target: np.ndarray) -> np.ndarray:

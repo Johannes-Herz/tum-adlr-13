@@ -28,7 +28,7 @@ from tactex.rl.manager import (
 from tactex.rl.networks import ActorNetwork
 from tactex.rl.observation import Observation, ObservationMapper
 from tactex.rl.policy import TactexPolicy
-from tactex.rl.utils import grid_iou
+from tactex.rl.utils import actor_checkpoint, grid_iou
 from tactex.settings import get_settings
 from tactex.visualization.policies import (
     PolicyResult,
@@ -57,9 +57,10 @@ class EvaluationConfig(FileConfig):
         if self.actor_path:
             return self.actor_path.expanduser()
         if self.run_name:
-            return root / self.run_name / "ppo_actor.pt"
+            return actor_checkpoint(root / self.run_name)
+        candidates = map(actor_checkpoint, root.glob("*"))
         latest = max(
-            root.glob("*/ppo_actor.pt"),
+            (path for path in candidates if path.is_file()),
             key=lambda p: p.stat().st_mtime_ns,
             default=None,
         )

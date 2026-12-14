@@ -16,6 +16,7 @@ from tactex.rl.manager import ActionManager, ReconstructorManager, RewardManager
 from tactex.rl.networks import ActorNetwork
 from tactex.rl.observation import ObservationMapper
 from tactex.rl.trainer import iter_grid_split
+from tactex.rl.utils import actor_checkpoint
 from tactex.settings import get_settings
 from tactex.visualization.policies import plot_reconstruction_row, ray_legend
 
@@ -127,7 +128,7 @@ def main() -> None:
 
     root = get_settings().models_root
     actor_path = (
-        args.actor_path or root / "ppo_custom" / args.run_name / "ppo_actor.pt"
+        args.actor_path or actor_checkpoint(root / "ppo_custom" / args.run_name)
     ).expanduser()
     model = cfg.reconstructor.model
     if args.unet_path:
