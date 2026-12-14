@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
 VAL_SEED, TEST_SEED = 1234, 5678
+SPLIT_SEED = 9012
 
 
 class Settings(BaseSettings):
