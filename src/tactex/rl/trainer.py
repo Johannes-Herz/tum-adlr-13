@@ -338,13 +338,13 @@ class PPOTrainer:
         values = self.agent.critic(minibatch.observations)
         log_ratio = angle_distribution.log_prob(minibatch.actions) - minibatch.log_probs
         ratio = log_ratio.exp()
-        clip_eps = self.config.ppo.clip_eps
+        clip_eps = self.config.algorithm.clip_eps
 
         clipped_surrogate_objective = calc_clipped_surrogated_objective(
             ratio=ratio,
             minibatch_advantages=minibatch.advantages,
             clip_eps=clip_eps,
-            eps=self.config.ppo.eps,
+            eps=self.config.algorithm.eps,
         )
 
         critic_loss = calc_value_func_loss(
@@ -352,7 +352,7 @@ class PPOTrainer:
             minibatch_returns=minibatch.returns,
             vf_coeff=1.0,
         )
-        value_func_loss = self.config.ppo.vf_coeff * critic_loss
+        value_func_loss = self.config.algorithm.vf_coeff * critic_loss
         entropy = calc_von_mises_entropy(angle_distribution)
         entropy_bonus = self.config.algorithm.ent_coef * entropy
 
@@ -401,7 +401,7 @@ class PPOTrainer:
             self.optimizer.zero_grad()
         self.lr_scheduler.step()
 
-        num_minibatches = self.config.ppo.num_minibatches
+        num_minibatches = self.config.algorithm.num_minibatches
         last_epoch_metrics = minibatch_metrics[-num_minibatches:]
         metrics = {}
         for name in minibatch_metrics[0]:
@@ -435,8 +435,8 @@ class PPOTrainer:
         start_time = time.perf_counter()
         start_step = self.agent.step
 
-        num_rollouts = self.config.ppo.num_rollouts
-        val_every = self.config.ppo.val_every
+        num_rollouts = self.config.algorithm.num_rollouts
+        val_every = self.config.algorithm.val_every
         best_iou = -1.0
         best_state = None
         progress_bar = tqdm(
