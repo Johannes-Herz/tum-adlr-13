@@ -30,7 +30,7 @@ class RewardConfig(FileConfig):
     type: RewardType = Field(default="iou")
     soft: bool = Field(default=True)
     threshold: float | None = Field(default=None, gt=0, lt=1)
-    empty_ray_penalty: float | None = Field(default=None, ge=0)
+    empty_ray_penalty: float = Field(default=0.0, ge=0)
     repeat_ray_penalty: float = Field(default=0.0, ge=0)
     repeat_ray_tolerance_deg: float = Field(default=10.0, ge=0, le=180)
     near_contact_penalty: float = Field(default=0.0, ge=0)
