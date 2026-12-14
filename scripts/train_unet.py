@@ -1,6 +1,8 @@
 import argparse
 import json
+import os
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,12 +18,33 @@ import wandb
 from tactex.data.split import save_split_indices, split_indices
 from tactex.paths import category_dir, res_dir, versioned_dir
 from tactex.reconstruction.callbacks import Checkpointer, WandBRun
+from tactex.reconstruction.config import ModelConfig
 from tactex.reconstruction.data import OccupancyGridDataset, build_dataloader
 from tactex.reconstruction.losses import BCEDiceLoss
+from tactex.reconstruction.manager import ModelManager
 from tactex.reconstruction.metrics import build_metrics, build_trackers
 from tactex.reconstruction.training import train
-from tactex.reconstruction.unet import UNet
 from tactex.settings import get_settings
+
+
+def build_model(config: dict, trial=None) -> torch.nn.Module:
+    """Use the same architecture selection for regular runs and sweep trials."""
+    if trial is None:
+        widths = config["widths"]
+        kernel_size = config["kernel_size"]
+    else:
+        widths = [trial["width"] * 2**i for i in range(trial["depth"])]
+        kernel_size = trial["kernel_size"]
+
+    model_config = ModelConfig(
+        type=config.get("model_type", "unet"),
+        in_channels=3,
+        out_channels=1,
+        widths=widths,
+        kernel_size=kernel_size,
+        n_blocks=config.get("n_blocks", 1),
+    )
+    return ModelManager(model_config).build()
 
 
 def input_dataset(data_config: dict) -> tuple[Path, dict]:
@@ -75,9 +98,7 @@ def main() -> None:
     parser.add_argument(
         "--resume", type=Path, help="Pfad zu latest checkpoint (.pt file)."
     )
-    parser.add_argument("--sweep", action="store_true", help="Enale sweap mode")
-    ### change this so path does not have to be provided, find correct path later on its on,
-    ### based on config and where the model will be saved
+    parser.add_argument("--sweep", action="store_true", help="Run a W&B sweep")
     args = parser.parse_args()
     if args.sweep and args.resume is not None:
         parser.error("--sweep and --resume cannot be used together.")
@@ -85,7 +106,7 @@ def main() -> None:
     with args.config.open(encoding="utf-8") as file:
         config = yaml.safe_load(file)
     if not isinstance(config, dict):
-        raise ValueError("Config ust be yaml mapping.")
+        raise TypeError("Config must be a YAML mapping.")
 
     settings = get_settings()
 
@@ -101,9 +122,14 @@ def main() -> None:
     if args.resume is not None:
         checkpoint = torch.load(args.resume, map_location=device, weights_only=True)
 
-    wandb.login(key=settings.wandb_key.get_secret_value())
+    use_wandb = config.get("wandb", True)
+    if args.sweep and not use_wandb:
+        parser.error("--sweep requires wandb: true")
+    if use_wandb and settings.wandb_key is not None:
+        os.environ.setdefault("WANDB_API_KEY", settings.wandb_key.get_secret_value())
+    if use_wandb and not os.environ.get("WANDB_API_KEY"):
+        parser.error("Set WANDB_API_KEY or TACTEX_WANDB_KEY, or use wandb: false")
 
-    data_root = settings.data_root
     models_root = settings.models_root
 
     data_config = config["dataset"]
@@ -206,13 +232,7 @@ def main() -> None:
             with WandBRun(resume=None) as wandb_run:
                 trial = wandb_run.run.config
 
-                model = UNet.from_depth(
-                    in_channels=3,
-                    out_channels=1,
-                    depth=trial["depth"],
-                    width=trial["width"],
-                    kernel_size=trial["kernel_size"],
-                ).to(device)
+                model = build_model(config, trial).to(device)
 
                 optimizer = optim.Adam(model.parameters(), lr=trial["learning_rate"])
                 loss_fn = BCEDiceLoss()
@@ -246,7 +266,7 @@ def main() -> None:
                 )
 
         sweep_config: dict = {
-            "name": "unet-mug-skateboard-sweep",
+            "name": f"{config['run_name']}-sweep",
             "method": "random",
             "metric": {"name": "val/iou_occ", "goal": "maximize"},
             "early_terminate": {
@@ -255,8 +275,8 @@ def main() -> None:
             },
             "parameters": {
                 "width": {"values": [16, 32, 64]},
-                "depth": {"values": [2, 3, 4, 5]},
-                "kernel_size": {"values": [3, 5]},
+                "depth": {"values": [3, 4, 5, 6]},
+                "kernel_size": {"values": [3]},
                 "learning_rate": {
                     "distribution": "log_uniform_values",
                     "min": 1e-5,
@@ -278,19 +298,14 @@ def main() -> None:
 
         return
 
-    unet: UNet = UNet(
-        in_channels=3,
-        out_channels=1,
-        widths=config["widths"],
-        kernel_size=config["kernel_size"],
-    ).to(device)
+    model = build_model(config).to(device)
 
     loss_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] = (
         BCEDiceLoss()
     )  # nn.BCEWithLogitsLoss()
 
     optimizer: optim.Adam = optim.Adam(
-        params=unet.parameters(), lr=config["learning_rate"]
+        params=model.parameters(), lr=config["learning_rate"]
     )
     metrics: MetricCollection = build_metrics(loss_fn=loss_fn, threshold=0.5)
     train_tracker, val_tracker = build_trackers(metrics=metrics, device=device)
@@ -300,12 +315,11 @@ def main() -> None:
         )
     )
 
-    epochs = config["epochs"]
-    print("Start training")
+    print(f"Start training {type(model).__name__}")
 
     completed_epochs = 0
     if checkpoint is not None:
-        unet.load_state_dict(checkpoint["model_state_dict"])
+        model.load_state_dict(checkpoint["model_state_dict"])
         optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
         lr_scheduler.load_state_dict(checkpoint["lr_scheduler_state_dict"])
         completed_epochs = checkpoint["epoch"]
@@ -317,7 +331,7 @@ def main() -> None:
         every_n_epochs=1,
         metric="val/iou_occ",
         mode="max",
-        save_to_wandb=True,
+        save_to_wandb=use_wandb,
         run_metadata={
             "wandb_run_id": wandb_run_id,
             "run_id": run_id,
@@ -328,18 +342,25 @@ def main() -> None:
     if checkpoint is not None:
         checkpoint_callback.best_metric = checkpoint.get("best_metric")
 
-    with WandBRun(
-        entity=config["wandb_entity"],
-        project=config["wandb_project"],
-        name=config["run_name"],
-        id=wandb_run_id,
-        resume="must" if checkpoint is not None else None,
-        config=config if checkpoint is None else None,
-        dir=str(output_dir),
-    ) as wandb_run:
+    run_context = (
+        WandBRun(
+            entity=config["wandb_entity"],
+            project=config["wandb_project"],
+            name=config["run_name"],
+            id=wandb_run_id,
+            resume="must" if checkpoint is not None else None,
+            config=config if checkpoint is None else None,
+        )
+        if use_wandb
+        else nullcontext()
+    )
+    with run_context as wandb_run:
+        callbacks = [checkpoint_callback]
+        if wandb_run is not None:
+            callbacks.append(wandb_run)
         val_batches = list(val_dataloader)
         train(
-            model=unet,
+            model=model,
             train_dataloader=train_dataloader,
             val_dataloader=val_batches,
             loss_fn=loss_fn,
@@ -349,10 +370,10 @@ def main() -> None:
             epochs=remaining_epochs,
             device=device,
             lr_scheduler=lr_scheduler,
-            callbacks=[checkpoint_callback, wandb_run],
+            callbacks=callbacks,
             start_epoch=completed_epochs,
         )
-        torch.save(unet.state_dict(), output_dir / "model.pt")
+        torch.save(model.state_dict(), output_dir / "model.pt")
     print(f"Model saved under {output_dir / 'model.pt'}")
 
 
