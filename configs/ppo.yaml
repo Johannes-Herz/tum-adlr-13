@@ -29,7 +29,7 @@ reward:
   type: iou
   soft: true
   threshold: 0.5
-  empty_ray_penalty: 0.05
+  empty_ray_penalty: 0.08
   repeat_ray_penalty: 0.03
   repeat_ray_tolerance_deg: 15.0
   near_contact_penalty: 0.015

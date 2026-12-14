@@ -15,33 +15,31 @@ import wandb
 from tactex.data.split import load_dataset_splits
 from tactex.paths import res_dir, versioned_dir
 from tactex.reconstruction.callbacks import Checkpointer, WandBRun
-from tactex.reconstruction.config import ModelConfig
 from tactex.reconstruction.data import build_dataloader
 from tactex.reconstruction.losses import BCEDiceLoss
-from tactex.reconstruction.manager import ModelManager
 from tactex.reconstruction.metrics import build_metrics, build_trackers
+from tactex.reconstruction.resunet import ResidualUNet
 from tactex.reconstruction.training import train
+from tactex.reconstruction.unet import UNet
 from tactex.settings import get_settings
 
 
 def build_model(config: dict, trial=None) -> torch.nn.Module:
     """Use the same architecture selection for regular runs and sweep trials."""
-    if trial is None:
-        widths = config["widths"]
-        kernel_size = config["kernel_size"]
-    else:
-        widths = [trial["width"] * 2**i for i in range(trial["depth"])]
-        kernel_size = trial["kernel_size"]
-
-    model_config = ModelConfig(
-        type=config.get("model_type", "unet"),
+    params = config if trial is None else trial
+    kwargs = dict(
         in_channels=3,
         out_channels=1,
-        widths=widths,
-        kernel_size=kernel_size,
-        n_blocks=config.get("n_blocks", 1),
+        base_width=params["width"],
+        depth=params["depth"],
+        kernel_size=params["kernel_size"],
     )
-    return ModelManager(model_config).build()
+    model_type = config.get("model_type", "unet")
+    if model_type == "resunet":
+        return ResidualUNet.from_depth(**kwargs, n_blocks=config.get("n_blocks", 1))
+    if model_type == "unet":
+        return UNet.from_depth(**kwargs)
+    raise ValueError(f"Unsupported model type {model_type!r}")
 
 
 def model_output_dir(
