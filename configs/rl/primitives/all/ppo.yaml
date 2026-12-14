@@ -26,11 +26,8 @@ reconstructor:
     ckpt_path: wandb://tum-adlr-13/primitives/ztllhw8c:best
 
 reward:
-  type: iou
-  soft: true
-  threshold: 0.5
-  empty_ray_penalty: 0.05
-  eps: 1.0e-8
+  iou: {soft: true, threshold: 0.5, eps: 1.0e-8}
+  empty_ray: {weight: 0.05}
 
 action:
   type: direction.vector

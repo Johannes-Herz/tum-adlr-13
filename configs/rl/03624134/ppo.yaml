@@ -21,11 +21,8 @@ reconstructor:
     ckpt_path: reconstruction/03624134/d3w858hy/best.pt
 
 reward:
-  type: iou
-  soft: true
-  threshold: 0.5
-  empty_ray_penalty: 0.05
-  eps: 1.0e-8
+  iou: {soft: true, threshold: 0.5, eps: 1.0e-8}
+  empty_ray: {weight: 0.05}
 
 action:
   type: direction.vector
