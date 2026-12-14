@@ -21,6 +21,8 @@ from tactex.rl.policy import (
 from tactex.rl.rewards import (
     IoURewardFunction,
     MSERewardFunction,
+    NearContactPenalty,
+    RepeatRayPenalty,
     RewardFunction,
     StepRewardFunction,
 )
@@ -32,11 +34,13 @@ ACTION_MAPPERS: dict[ActionType, type[ActionMapper]] = {
     "direction.vector": DirectionVectorActionMapper,
 }
 
-type RewardType = Literal["mse", "iou", "step"]
+type RewardType = Literal["mse", "iou", "step", "near-contact", "repeat-ray"]
 REWARD_FUNCTIONS: dict[RewardType, type[RewardFunction]] = {
     "mse": MSERewardFunction,
     "iou": IoURewardFunction,
     "step": StepRewardFunction,
+    "near-contact": NearContactPenalty,
+    "repeat-ray": RepeatRayPenalty,
 }
 
 type PolicyType = Literal[

@@ -55,7 +55,7 @@ class NearContactPenalty(RewardFunction):
         return reward
 
 
-class MSEReward(RewardFunction):
+class MSERewardFunction(RewardFunction):
     def __init__(self, empty_ray_penalty: float = 0.01):
         self.empty_ray_penalty: float = empty_ray_penalty
 
