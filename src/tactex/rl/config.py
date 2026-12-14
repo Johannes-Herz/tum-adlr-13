@@ -158,6 +158,7 @@ class TrainConfig(FileConfig):
     """Configuration for training a reinforcement learning agent."""
 
     name: str | None = Field(default=None)
+    visualization_run_name: str | None = None
     seed: int = Field(default=42, ge=0)
     device: torch.device = Field(
         default=torch.device("cuda" if torch.cuda.is_available() else "cpu")

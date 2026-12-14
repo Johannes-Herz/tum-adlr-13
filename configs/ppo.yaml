@@ -1,4 +1,5 @@
 name: null
+visualization_run_name: "custom_ppo_ppo_['03797390', '04225987']_res64_20261214_1758"
 seed: 42
 device: cuda
 ckpt_every: 200
@@ -23,7 +24,7 @@ dataset:
 reconstructor:
   model:
     type: resunet
-    checkpoint_path: "shapenet/03797390_04225987/res064/v002/best.pt"
+    checkpoint_path: "shapenet/03797390_04225987/res064/v002/resunet_037397390_04225987_20261214T163351Z_ulfy1mqw/checkpoints_20261214T163351Z_ulfy1mqw/best.pt"
 
 reward:
   type: iou
@@ -62,7 +63,7 @@ ppo:
   custom: true
   epochs_per_rollout: 8
   num_minibatches: 10          # minibatch_size = batch_size / num_minibatches
-  num_rollouts: 50
+  num_rollouts: 70
   val_every: 1  # Rollouts between validations, 0 disables validation
   end_lr: 1.0e-7
   clip_eps: 0.2

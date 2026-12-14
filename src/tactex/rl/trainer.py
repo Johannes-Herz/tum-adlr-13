@@ -102,10 +102,11 @@ def iter_grid_split(
             res_dir(root, dataset_config["resolution"]), dataset_config["version"]
         )
         grids_path = grids_override or grid_dir / "occupancy_grid.npy"
-        split_dir = run_dir / "splits" / category
-        grids, indices = _load_grid_split(
-            grids_path, split_dir / "split_indices.npz", split
-        )
+        # Older runs saved their own splits. New datasets store them beside the grids.
+        split_path = run_dir / "splits" / category / "split_indices.npz"
+        if not split_path.exists():
+            split_path = grids_path.with_name("split_indices.npz")
+        grids, indices = _load_grid_split(grids_path, split_path, split)
         yield category, grids_path, grids, indices
 
 

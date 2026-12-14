@@ -76,13 +76,13 @@ def plot_angles(results: dict[str, PolicyResult]) -> Figure:
     return fig
 
 
-def plot_reconstruction_row(axes, target, snapshots, angles, contacts):
+def plot_reconstruction_row(axes, target, snapshots, angles, contacts, *, cmap="viridis"):
     """Show one grid over time, ending each ray at its first contact."""
     size = target.shape[-1]
     style = {
         "origin": "lower",
         "extent": (0, size, 0, size),
-        "cmap": "viridis",
+        "cmap": cmap,
         "vmin": 0,
         "vmax": 1,
     }
