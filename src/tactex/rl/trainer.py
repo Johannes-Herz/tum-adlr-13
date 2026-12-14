@@ -3,6 +3,7 @@ import time
 from collections import deque
 from collections.abc import Iterator
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 import torch
@@ -425,6 +426,22 @@ class PPOTrainer:
             )
         return metrics
 
+    def _save_actor(self, path: Path) -> None:
+        """Publish only complete checkpoints, even if training is interrupted."""
+        checkpoint = {
+            "model_state_dict": {
+                key: value.cpu() for key, value in self.actor.state_dict().items()
+            },
+            "in_channels": self.actor.in_channels,
+        }
+        with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            temporary = Path(tmp.name)
+        try:
+            torch.save(checkpoint, temporary)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
     def train(
         self, wandb_run: wandb.Run | None = None, logger: Logger | None = None
     ) -> None:
@@ -438,7 +455,10 @@ class PPOTrainer:
         num_rollouts = self.config.ppo.num_rollouts
         val_every = self.config.ppo.val_every
         best_iou = -1.0
-        best_state = None
+        run_name = (run.name if run is not None else None) or self.config.name
+        actor_dir = get_settings().models_root / "ppo_custom" / run_name
+        actor_dir.mkdir(parents=True, exist_ok=True)
+        actor_path = actor_dir / "best.pt"
         progress_bar = tqdm(
             range(1, num_rollouts + 1), desc="PPO training", unit="rollout"
         )
@@ -460,11 +480,8 @@ class PPOTrainer:
                 rollout_metrics.update(self.validation_phase())
                 score = rollout_metrics["val/final_iou_mean"]
                 if score > best_iou:
+                    self._save_actor(actor_path)
                     best_iou = score
-                    best_state = {
-                        key: value.to("cpu", copy=True)
-                        for key, value in self.actor.state_dict().items()
-                    }
 
             progress_bar.set_postfix(
                 steps=num_timesteps,
@@ -483,19 +500,9 @@ class PPOTrainer:
 
                 logger.dump(step=num_timesteps)
 
-        run_name = (run.name if run is not None else None) or self.config.name
-        actor_dir = get_settings().models_root / "ppo_custom" / run_name
-        actor_dir.mkdir(parents=True, exist_ok=True)
-        actor_path = actor_dir / (
-            "best.pt" if best_state is not None else "ppo_actor.pt"
-        )
-        torch.save(
-            {
-                "model_state_dict": best_state or self.actor.state_dict(),
-                "in_channels": self.actor.in_channels,
-            },
-            actor_path,
-        )
+        if best_iou == -1.0:
+            actor_path = actor_dir / "ppo_actor.pt"
+            self._save_actor(actor_path)
         if run is not None:
             artifact = wandb.Artifact(f"ppo-actor-{run.id}", type="model")
             artifact.add_file(str(actor_path))
