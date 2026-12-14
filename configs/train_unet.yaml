@@ -3,7 +3,7 @@ dataset:
   # category: "03797390"
   categories: ["03797390", "04225987"]
   resolution: 64
-  version: v002
+  version: v002  # Uses split_indices.npz beside each occupancy_grid.npy.
 
 model_type: resunet  # unet or resunet
 n_blocks: 1  # Residual blocks per level for resunet
@@ -18,12 +18,6 @@ max_rays: 60  # Inclusive; partial observations are generated online
 seed: 42
 device: auto  # CUDA if available, otherwise CPU; use cuda to require a GPU
 num_workers: 2
-
-# Keep all projections of one object in the same partition. Requires the
-# generator's metadata.json with samples_per_object and its original grid order.
-split_by: object
-val_fraction: 0.1
-test_fraction: 0.1  # Remaining 80% train
 
 # Set WANDB_API_KEY or TACTEX_WANDB_KEY, or disable logging with wandb: false.
 wandb: true

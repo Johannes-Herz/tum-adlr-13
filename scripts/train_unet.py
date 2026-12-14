@@ -1,25 +1,22 @@
 import argparse
-import json
 import os
 from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 
-import numpy as np
 import torch
 import yaml
 from torch import optim
-from torch.utils.data import ConcatDataset
 from torchmetrics import MetricCollection
 from wandb.sdk.lib.runid import generate_id
 
 import wandb
-from tactex.data.split import save_split_indices, split_indices
-from tactex.paths import category_dir, res_dir, versioned_dir
+from tactex.data.split import load_dataset_splits
+from tactex.paths import res_dir, versioned_dir
 from tactex.reconstruction.callbacks import Checkpointer, WandBRun
 from tactex.reconstruction.config import ModelConfig
-from tactex.reconstruction.data import OccupancyGridDataset, build_dataloader
+from tactex.reconstruction.data import build_dataloader
 from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.manager import ModelManager
 from tactex.reconstruction.metrics import build_metrics, build_trackers
@@ -45,28 +42,6 @@ def build_model(config: dict, trial=None) -> torch.nn.Module:
         n_blocks=config.get("n_blocks", 1),
     )
     return ModelManager(model_config).build()
-
-
-def input_dataset(data_config: dict) -> tuple[Path, dict]:
-    input_dir = category_dir(
-        data_config["source"], data_config["category"], full_grid=True, extracted=False
-    )
-    input_dir = res_dir(input_dir, data_config["resolution"])
-    input_dir = versioned_dir(input_dir, data_config["version"])
-
-    dataset_path = input_dir / "occupancy_grid.npy"
-    if not dataset_path.is_file():
-        raise FileNotFoundError(f"Dataset {dataset_path} does not exist")
-
-    metadata_path = input_dir / "metadata.json"
-    if not metadata_path.is_file():
-        raise FileNotFoundError(
-            f"Metadata for dataset is missing. {metadata_path} does not exist"
-        )
-    with (metadata_path).open(encoding="utf-8") as file:
-        metadata = json.load(file)
-
-    return dataset_path, metadata
 
 
 def model_output_dir(
@@ -132,11 +107,8 @@ def main() -> None:
 
     models_root = settings.models_root
 
-    data_config = config["dataset"]
-    categories = (
-        data_config["categories"]
-        if "categories" in data_config
-        else [data_config["category"]]
+    train_dataset, val_dataset, _ = load_dataset_splits(
+        config["dataset"], model_path=None, split_types=["train", "val"]
     )
 
     if checkpoint is None:
@@ -155,52 +127,6 @@ def main() -> None:
 
     checkpoint_dir = output_dir / f"checkpoints_{run_id}"
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
-
-    train_datasets = []
-    val_datasets = []
-
-    for category in categories:
-        dataset_path, metadata = input_dataset({**data_config, "category": category})
-
-        split_dir = output_dir / "splits" / category
-
-        if checkpoint is None:
-            splits = split_indices(
-                grid_count=metadata["number_of_samples"],
-                samples_per_object=metadata["samples_per_object"],
-                num_objects=metadata["num_objects"],
-                val_fraction=config["val_fraction"],
-                test_fraction=config["test_fraction"],
-                seed=config["seed"],
-            )
-            save_split_indices(split_dir, splits)
-        else:
-            with np.load(split_dir / "split_indices.npz") as saved_splits:
-                splits = {name: saved_splits[name] for name in ("train", "val", "test")}
-
-        train_datasets.append(
-            OccupancyGridDataset(
-                root=dataset_path.parent,
-                split="train",
-                in_memory=False,
-                limit=None,
-                filename="occupancy_grid",
-                indices=splits["train"],
-            )
-        )
-        val_datasets.append(
-            OccupancyGridDataset(
-                root=dataset_path.parent,
-                split="val",
-                in_memory=False,
-                limit=None,
-                filename="occupancy_grid",
-                indices=splits["val"],
-            )
-        )
-
-    train_dataset = ConcatDataset(train_datasets)
-    val_dataset = ConcatDataset(val_datasets)
 
     ray_count_upper_bound = config["max_rays"] + 1
     train_dataloader = build_dataloader(
