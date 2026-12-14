@@ -452,12 +452,10 @@ class TrainManager:
         train_dataset: OccupancyGridDataset = self.dataset_manager.build(
             split="train",
             config=cfg.dataset,
-            model_path=cfg.reconstructor.model.checkpoint_path,
         )
         val_dataset = self.dataset_manager.build(
             split="val",
             config=cfg.dataset,
-            model_path=cfg.reconstructor.model.checkpoint_path,
         )
         env: TactexEnv | VecEnv = self.env_manager.build(
             dataset=train_dataset,
