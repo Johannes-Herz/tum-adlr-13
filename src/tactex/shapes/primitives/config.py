@@ -1,7 +1,7 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 import numpy as np
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from tactex.configs import FileConfig
 
@@ -21,6 +21,12 @@ class BasePrimitiveConfig(FileConfig):
     num_samples: int
     seed: int | None = None
     max_retries: int = 25
+    center: tuple[float, float] | None = None
+    """Fixed bounding-box center for every shape, e.g. (0, 0). None places shapes randomly.
+
+    (0, 0) always fits; other points may cut off shapes at the grid edge.
+    For arcs this is the circle center, so open arcs sit slightly off their bounding-box center.
+    """
 
 
 class CircleConfig(BasePrimitiveConfig):
@@ -172,6 +178,19 @@ class GenerationConfig(FileConfig):
     split_ratios: tuple[float, float, float] = (0.8, 0.1, 0.1)
     grid_config: GridConfig = GridConfig()
     primitive_configs: list[PrimitiveConfig]
+
+    @model_validator(mode="after")
+    def _validate_centers(self) -> Self:
+        low, high = self.grid_config.min_coord, self.grid_config.max_coord
+        for config in self.primitive_configs:
+            if config.center is not None and not all(
+                low <= c <= high for c in config.center
+            ):
+                raise ValueError(
+                    f"center {config.center} of {config.primitive!r} lies outside the grid "
+                    f"[{low}, {high}]"
+                )
+        return self
 
     @field_validator("split_ratios")
     @classmethod

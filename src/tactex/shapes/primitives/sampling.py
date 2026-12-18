@@ -129,8 +129,14 @@ def _place_symmetric(
     extent_y: np.ndarray,
     grid_config: GridConfig,
     rng: np.random.Generator,
+    center: tuple[float, float] | None = None,
 ) -> np.ndarray:
-    """Sample centers so that point-symmetric shapes with the given half extents lie inside the grid."""
+    """Sample centers so that point-symmetric shapes with the given half extents lie inside the grid.
+
+    With a fixed `center`, every shape is placed there and no random numbers are drawn.
+    """
+    if center is not None:
+        return np.tile(np.asarray(center, dtype=float), (extent_x.shape[0], 1))
     cx: np.ndarray = rng.uniform(
         grid_config.min_coord + extent_x, grid_config.max_coord - extent_x
     )
@@ -147,18 +153,27 @@ def _vertex_extents(params: SampleParams) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _place_vertices(
-    local_vertices: np.ndarray, grid_config: GridConfig, rng: np.random.Generator
+    local_vertices: np.ndarray,
+    grid_config: GridConfig,
+    rng: np.random.Generator,
+    center: tuple[float, float] | None = None,
 ) -> np.ndarray:
     """Randomly rotate origin-centered vertices (n, V, 2) and translate them into the grid.
 
     The vertices must already fit within a radius of half the grid span (see
     `_vertex_extents`), which guarantees that the bounding box fits for any
-    rotation. Placement uses the actual (asymmetric) bounding box.
+    rotation. Placement uses the actual (asymmetric) bounding box. With a fixed
+    `center`, the bounding box is centered there instead of placed randomly.
     """
     angles: np.ndarray = rng.uniform(0.0, 2 * np.pi, size=(local_vertices.shape[0],))
     _cos, _sin = np.cos(angles)[:, None], np.sin(angles)[:, None]
     x, y = local_vertices[..., 0], local_vertices[..., 1]
     rotated: np.ndarray = np.stack([_cos * x - _sin * y, _sin * x + _cos * y], axis=-1)
+
+    if center is not None:
+        bbox_center: np.ndarray = (rotated.min(axis=1) + rotated.max(axis=1)) / 2
+        offset: np.ndarray = np.asarray(center, dtype=float) - bbox_center
+        return rotated + offset[:, None, :]
 
     low: np.ndarray = grid_config.min_coord - rotated.min(axis=1)
     high: np.ndarray = grid_config.max_coord - rotated.max(axis=1)
@@ -199,7 +214,9 @@ def circle(
         max_retries=primitive_config.max_retries,
         grid_config=grid_config,
     )
-    params["centers"] = _place_symmetric(*_extents(params), grid_config, rng)
+    params["centers"] = _place_symmetric(
+        *_extents(params), grid_config, rng, center=primitive_config.center
+    )
     return params
 
 
@@ -231,7 +248,9 @@ def rectangle(
         max_retries=primitive_config.max_retries,
         grid_config=grid_config,
     )
-    params["centers"] = _place_symmetric(*_extents(params), grid_config, rng)
+    params["centers"] = _place_symmetric(
+        *_extents(params), grid_config, rng, center=primitive_config.center
+    )
     return params
 
 
@@ -274,7 +293,11 @@ def triangle(
         grid_config=grid_config,
         is_invalid=_is_invalid,
     )
-    return {"vertices": _place_vertices(params["vertices"], grid_config, rng)}
+    return {
+        "vertices": _place_vertices(
+            params["vertices"], grid_config, rng, center=primitive_config.center
+        )
+    }
 
 
 def polygon(
@@ -330,7 +353,11 @@ def polygon(
         max_retries=primitive_config.max_retries,
         grid_config=grid_config,
     )
-    return {"vertices": _place_vertices(params["vertices"], grid_config, rng)}
+    return {
+        "vertices": _place_vertices(
+            params["vertices"], grid_config, rng, center=primitive_config.center
+        )
+    }
 
 
 def capsule(
@@ -368,7 +395,9 @@ def capsule(
         max_retries=primitive_config.max_retries,
         grid_config=grid_config,
     )
-    params["centers"] = _place_symmetric(*_extents(params), grid_config, rng)
+    params["centers"] = _place_symmetric(
+        *_extents(params), grid_config, rng, center=primitive_config.center
+    )
     return params
 
 
@@ -416,7 +445,11 @@ def blob(
         max_retries=primitive_config.max_retries,
         grid_config=grid_config,
     )
-    return {"vertices": _place_vertices(params["vertices"], grid_config, rng)}
+    return {
+        "vertices": _place_vertices(
+            params["vertices"], grid_config, rng, center=primitive_config.center
+        )
+    }
 
 
 def ellipse(
@@ -447,7 +480,9 @@ def ellipse(
         max_retries=primitive_config.max_retries,
         grid_config=grid_config,
     )
-    params["centers"] = _place_symmetric(*_extents(params), grid_config, rng)
+    params["centers"] = _place_symmetric(
+        *_extents(params), grid_config, rng, center=primitive_config.center
+    )
     return params
 
 
@@ -492,7 +527,9 @@ def arc(
         max_retries=primitive_config.max_retries,
         grid_config=grid_config,
     )
-    params["centers"] = _place_symmetric(*_extents(params), grid_config, rng)
+    params["centers"] = _place_symmetric(
+        *_extents(params), grid_config, rng, center=primitive_config.center
+    )
     return params
 
 
