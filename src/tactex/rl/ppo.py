@@ -7,7 +7,7 @@ from torch import Tensor
 
 from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
 from tactex.rl.env import TactexEnv
-from tactex.rl.networks import ActorNetwork, CriticNetwork
+from tactex.rl.networks import ActorNetwork, CriticNetwork, PolicyInput
 from tactex.rl.observation import Observation
 from tactex.rl.utils import grid_iou
 
@@ -37,16 +37,21 @@ class PPOAgent:
         observations, _ = self.envs.reset()
         self.next_observations = self._observations_to_tensor(observations)
 
-    def _observations_to_tensor(self, observations: Observation) -> Tensor:
+    def _observations_to_tensor(self, observations: Observation) -> PolicyInput:
         grids = np.concatenate(
             [observations[key] for key in self.observation_keys],
             axis=1,
         )
-        return torch.as_tensor(grids, dtype=torch.float32, device=self.device)
+        return PolicyInput(
+            torch.as_tensor(grids, dtype=torch.float32, device=self.device),
+            torch.as_tensor(
+                observations["progress"], dtype=torch.float32, device=self.device
+            ),
+        )
 
     @torch.no_grad()
     def choose_action(
-        self, observations: Float[Tensor, " num_envs *observations_shape"]
+        self, observations: PolicyInput
     ) -> tuple[
         Float[Tensor, " num_envs 2"],
         Float[Tensor, " num_envs"],

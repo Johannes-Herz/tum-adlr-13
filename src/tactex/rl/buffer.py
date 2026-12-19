@@ -4,12 +4,13 @@ import torch
 from jaxtyping import Bool, Float
 from torch import Tensor
 
+from tactex.rl.networks import PolicyInput
 from tactex.rl.utils import compute_advantages
 
 
 @dataclass
 class RolloutMinibatch:
-    observations: Float[Tensor, " minibatch_size *observations_shape"]
+    observations: PolicyInput
     actions: Float[Tensor, " minibatch_size *actions_shape"]
     log_probs: Float[Tensor, " minibatch_size"]
     advantages: Float[Tensor, " minibatch_size"]
@@ -23,7 +24,7 @@ class RolloutBuffer:
     """
 
     rng: torch.Generator
-    observations: list[Float[Tensor, " num_envs *observations_shape"]]
+    observations: list[PolicyInput]
     actions: list[Float[Tensor, " num_envs *actions_shape"]]
     log_probs: list[Float[Tensor, " num_envs"]]
     rewards: list[Float[Tensor, " num_envs"]]
@@ -56,7 +57,7 @@ class RolloutBuffer:
 
     def add(
         self,
-        observations: Float[Tensor, " num_envs *observations_shape"],
+        observations: PolicyInput,
         actions: Float[Tensor, " num_envs *actions_shape"],
         log_probs: Float[Tensor, " num_envs"],
         rewards: Float[Tensor, " num_envs"],
@@ -98,7 +99,7 @@ class RolloutBuffer:
 
         num_minibatches = batch_size // minibatch_size
         indices = torch.randperm(
-            batch_size, generator=rng, device=self.observations[0].device
+            batch_size, generator=rng, device=self.observations[0].grids.device
         ).reshape(num_minibatches, minibatch_size)
 
         return list(indices)
@@ -118,7 +119,8 @@ class RolloutBuffer:
             A list of RolloutMinibatch, each containing the data for a minibatch.
         """
         # Stack the lists into tensors
-        observations = torch.stack(self.observations)
+        grids = torch.cat([obs.grids for obs in self.observations])
+        progress = torch.cat([obs.progress for obs in self.observations])
         actions = torch.stack(self.actions)
         log_probs = torch.stack(self.log_probs)
         rewards = torch.stack(self.rewards)
@@ -135,7 +137,6 @@ class RolloutBuffer:
         )
         returns = advantages + values
 
-        observations = observations.flatten(0, 1)
         actions = actions.flatten(0, 1)
         log_probs = log_probs.flatten(0, 1)
         advantages = advantages.flatten(0, 1)
@@ -153,7 +154,7 @@ class RolloutBuffer:
             for indices in minibatch_indices:
                 minibatches.append(
                     RolloutMinibatch(
-                        observations=observations[indices],
+                        observations=PolicyInput(grids[indices], progress[indices]),
                         actions=actions[indices],
                         log_probs=log_probs[indices],
                         advantages=advantages[indices],
