@@ -2,7 +2,6 @@
 
 import argparse
 from itertools import count
-from math import tau
 from pathlib import Path
 
 import numpy as np
@@ -64,8 +63,7 @@ def visualize(
     obs, _ = env.reset(indices=np.arange(env.num_envs))
     snapshots = {}
     for step in range(1, env.max_rays + 1):
-        inputs = np.concatenate([obs[key] for key in actor.observation_keys], axis=1)
-        angles = actor(torch.as_tensor(inputs, device=device)).sample().remainder(tau)
+        angles = actor.predict_angles(actor.prepare(obs, device))
         obs, *_ = env.step(env.action_mapper.from_angles(angles.cpu().numpy()))
         if step % INTERVAL == 0:
             snapshots[step] = obs["predictions"][:, 0]
@@ -84,6 +82,7 @@ def visualize(
             {s: pred[row] for s, pred in snapshots.items()},
             env.state.ray_angles_deg[row],
             env.state.ray_contact_points[row],
+            cmap="coolwarm",
         )
 
     for ax, step in zip(axes[0, :-1], snapshots, strict=True):
@@ -104,7 +103,7 @@ def visualize(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("configs/ppo.yaml"))
-    source = parser.add_mutually_exclusive_group(required=True)
+    source = parser.add_mutually_exclusive_group()
     source.add_argument("--run-name", help="Run directory under models/ppo_custom.")
     source.add_argument("--actor-path", type=Path)
     parser.add_argument("--unet-path", "--unet-checkpoint-path", type=Path)
@@ -127,9 +126,13 @@ def main() -> None:
         device = torch.device("cpu")
 
     root = get_settings().models_root
-    actor_path = (
-        args.actor_path or actor_checkpoint(root / "ppo_custom" / args.run_name)
-    ).expanduser()
+    if args.actor_path:
+        actor_path = args.actor_path.expanduser()
+    else:
+        run_name = args.run_name or cfg.visualization_run_name
+        if not run_name:
+            parser.error("Set visualization_run_name in the config or pass --run-name or --actor-path.")
+        actor_path = actor_checkpoint(root / "ppo_custom" / run_name)
     model = cfg.reconstructor.model
     if args.unet_path:
         model.checkpoint_path = args.unet_path.expanduser().resolve()
@@ -155,7 +158,7 @@ def main() -> None:
         resolution=resolution,
     )
     actor = ActorNetwork(env.single_observation_space, cfg.ppo.actor_observation_keys)
-    actor.load_state_dict(checkpoint["model_state_dict"])
+    actor.load_checkpoint(checkpoint)
     if args.seed is not None:
         torch.manual_seed(args.seed)
     figure = visualize(env, actor.to(device).eval(), labels, device)

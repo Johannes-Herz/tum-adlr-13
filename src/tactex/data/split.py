@@ -1,5 +1,4 @@
-"""Split and helper functions to load dataset for train, validation, and test, from a single
-occupancy grid dataset, based on split indices saved during reconstrcution network training."""
+"""Create and load object-level splits for occupancy grid datasets."""
 
 import json
 from pathlib import Path
@@ -124,7 +123,7 @@ def load_grid_metadata(dataset_path: Path) -> dict:
 
 
 def load_dataset_splits(
-    config: dict, model_path: Path, split_types: list[str]
+    config: dict, model_path: Path | None, split_types: list[str]
 ) -> tuple[
     OccupancyGridDataset | None,
     OccupancyGridDataset | None,
@@ -145,8 +144,12 @@ def load_dataset_splits(
     val_datasets = []
     test_datasets = []
     for category in categories:
-        dataset_path, metadata = get_dataset_path({**config, "category": category})
-        split_path = get_split_path(model_path, category)
+        dataset_path, _ = get_dataset_path({**config, "category": category})
+        split_path = (
+            dataset_path.with_name("split_indices.npz")
+            if model_path is None
+            else get_split_path(model_path, category)
+        )
         splits = load_split_indices(split_path)
 
         if "train" in split_types:

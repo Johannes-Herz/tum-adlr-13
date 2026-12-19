@@ -128,6 +128,7 @@ class CustomPPOConfig(_AlgorithmBase):
     type: Literal["custom.ppo"]
     n_steps: int = Field(default=128, gt=0)
     ent_coef: float = Field(default=0.0, ge=0)
+    radial_offset: bool = False
     epochs_per_rollout: int = Field(default=4, gt=0)
     num_minibatches: int = Field(default=4, gt=0)
     num_rollouts: int = Field(default=50, gt=0)
@@ -157,6 +158,8 @@ class TrainConfig(BaseTrainConfig):
 
     KIND = "rl"
 
+    visualization_run_name: str | None = None
+    visualization_index: int | None = Field(default=None, ge=0)
     ckpt_every: int = Field(default=10_000, ge=0)
     video_every: int = Field(default=1_000, gt=0)
 
