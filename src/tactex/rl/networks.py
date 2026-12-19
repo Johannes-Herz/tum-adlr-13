@@ -19,9 +19,8 @@ class ActorNetwork(nn.Module):
             observation_space[k].shape[0] for k in self.observation_keys
         )
 
-        ### Right now just some random architecture !!!!!!!
         # Process sparse contact cells at full resolution before downsampling.
-        self.network = nn.Sequential(
+        self.cnn = nn.Sequential(
             nn.Conv2d(self.in_channels, 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
@@ -30,9 +29,15 @@ class ActorNetwork(nn.Module):
             nn.ReLU(),
             nn.AdaptiveAvgPool2d((8, 8)),
             nn.Flatten(),
-            nn.Linear(32 * 8 * 8, 128),
+        )
+        self.head = nn.Sequential(
+            nn.Linear(32 * 8 * 8, 256),
             nn.ReLU(),
-            nn.Linear(128, 4),
+            nn.Linear(256, 64),
+            nn.ReLU(),
+            nn.Linear(64, 64),
+            nn.ReLU(),
+            nn.Linear(64, 4),
         )
 
         ### 4 outputs to construct a distribution for both angles. gaussian: clip the ends or use tanh, beta: scalable (0, 1) but edge case 359° to 0°
@@ -49,7 +54,8 @@ class ActorNetwork(nn.Module):
             An Independent distribution representing the chosen angles.
         """
         # input is (B, C=3, H, W) network out ((B, 4))
-        mu, kappa = self.network(observation).chunk(2, dim=-1)
+        features = self.cnn(observation)
+        mu, kappa = self.head(features).chunk(2, dim=-1)
         kappa = F.softplus(kappa) + 1e-4
         angle_distribution = VonMises(mu, kappa)
         ### depending on distribution
@@ -72,26 +78,26 @@ class CriticNetwork(nn.Module):
             observation_space[k].shape[0] for k in self.observation_keys
         )
 
-        ### Right now just some random architecture !!!!!!!
-        self.network = nn.Sequential(
-            nn.Conv2d(
-                in_channels=self.in_channels,
-                out_channels=16,
-                kernel_size=3,
-                stride=2,
-                padding=1,
-            ),
+        self.cnn = nn.Sequential(
+            nn.Conv2d(self.in_channels, 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
+            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
             nn.AdaptiveAvgPool2d((8, 8)),
             nn.Flatten(),
-            nn.Linear(32 * 8 * 8, 64),
+        )
+        self.head = nn.Sequential(
+            nn.Linear(32 * 8 * 8, 256),
+            nn.ReLU(),
+            nn.Linear(256, 64),
+            nn.ReLU(),
+            nn.Linear(64, 64),
             nn.ReLU(),
             nn.Linear(64, 1),
         )
 
     def forward(self, observation: Tensor) -> Tensor:
-
-        value = self.network(observation)
-        return value.squeeze(-1)
+        features = self.cnn(observation)
+        return self.head(features).squeeze(-1)
