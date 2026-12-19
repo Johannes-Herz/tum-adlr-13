@@ -1,5 +1,6 @@
 name: null
 visualization_run_name: "custom_ppo_ppo_['03797390', '04225987']_res64_20261214_1758"
+visualization_index: 97  # Validation index for grid 943 in 03797390 (v002)
 seed: 42
 device: cuda
 ckpt_every: 200

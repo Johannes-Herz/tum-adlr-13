@@ -160,6 +160,7 @@ class TrainConfig(FileConfig):
 
     name: str | None = Field(default=None)
     visualization_run_name: str | None = None
+    visualization_index: int | None = Field(default=None, ge=0)
     seed: int = Field(default=42, ge=0)
     device: torch.device = Field(
         default=torch.device("cuda" if torch.cuda.is_available() else "cpu")
