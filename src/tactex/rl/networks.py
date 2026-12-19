@@ -3,10 +3,13 @@ from math import tau
 from typing import NamedTuple
 
 import gymnasium as gym
+import numpy as np
 import torch
 from torch import Tensor, nn
 from torch.distributions import Independent, VonMises
 from torch.nn import functional as F
+
+from tactex.rl.observation import Observation
 
 
 class PolicyInput(NamedTuple):
@@ -79,6 +82,14 @@ class ActorNetwork(nn.Module):
     ) -> Tensor:
         dist = self(observation)
         return self.ray_angles(dist.base_dist.loc if deterministic else dist.sample())
+
+    def prepare(self, obs: Observation, device: torch.device | str) -> PolicyInput:
+        """Pack grid channels once for both networks, keeping progress scalar."""
+        grids = np.concatenate([obs[key] for key in self.observation_keys], axis=1)
+        return PolicyInput(
+            torch.as_tensor(grids, dtype=torch.float32, device=device),
+            torch.as_tensor(obs["progress"], dtype=torch.float32, device=device),
+        )
 
     def forward(self, observation: PolicyInput) -> Independent:
         """

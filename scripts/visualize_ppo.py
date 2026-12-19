@@ -2,7 +2,6 @@
 
 import argparse
 from itertools import count
-from math import tau
 from pathlib import Path
 
 import numpy as np
@@ -64,8 +63,7 @@ def visualize(
     obs, _ = env.reset(indices=np.arange(env.num_envs))
     snapshots = {}
     for step in range(1, env.max_rays + 1):
-        inputs = np.concatenate([obs[key] for key in actor.observation_keys], axis=1)
-        angles = actor(torch.as_tensor(inputs, device=device)).sample().remainder(tau)
+        angles = actor.predict_angles(actor.prepare(obs, device))
         obs, *_ = env.step(env.action_mapper.from_angles(angles.cpu().numpy()))
         if step % INTERVAL == 0:
             snapshots[step] = obs["predictions"][:, 0]
@@ -160,7 +158,7 @@ def main() -> None:
         resolution=resolution,
     )
     actor = ActorNetwork(env.single_observation_space, cfg.ppo.actor_observation_keys)
-    actor.load_state_dict(checkpoint["model_state_dict"])
+    actor.load_checkpoint(checkpoint)
     if args.seed is not None:
         torch.manual_seed(args.seed)
     figure = visualize(env, actor.to(device).eval(), labels, device)

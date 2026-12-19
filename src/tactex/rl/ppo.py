@@ -26,28 +26,15 @@ class PPOAgent:
 
         self.actor = actor.to(self.device)
         self.critic = critic.to(self.device)
-        self.observation_keys = (
-            self.actor.observation_keys
-        )  # Assuming both actor and critic use the same keys
+        if actor.observation_keys != critic.observation_keys:
+            raise ValueError("Actor and critic must share the same grid channels.")
         self.buffer = buffer
         self.envs = envs
 
         self.step = 0
 
         observations, _ = self.envs.reset()
-        self.next_observations = self._observations_to_tensor(observations)
-
-    def _observations_to_tensor(self, observations: Observation) -> PolicyInput:
-        grids = np.concatenate(
-            [observations[key] for key in self.observation_keys],
-            axis=1,
-        )
-        return PolicyInput(
-            torch.as_tensor(grids, dtype=torch.float32, device=self.device),
-            torch.as_tensor(
-                observations["progress"], dtype=torch.float32, device=self.device
-            ),
-        )
+        self.next_observations = self.actor.prepare(observations, self.device)
 
     @torch.no_grad()
     def choose_action(
@@ -77,7 +64,7 @@ class PPOAgent:
         return actions, log_probs, values
 
     def sample_angles(self, observations: Observation) -> np.ndarray:
-        inputs = self._observations_to_tensor(observations)
+        inputs = self.actor.prepare(observations, self.device)
         return self.actor.predict_angles(inputs).cpu().numpy()
 
     def step_env(self) -> dict:
@@ -128,9 +115,7 @@ class PPOAgent:
             # Reset the environment, all envs have same episode length
             next_observations, _ = self.envs.reset()
 
-        # Save only observations that are needed for current PPO config as a tensor
-        next_observations = self._observations_to_tensor(next_observations)
-        self.next_observations = next_observations
+        self.next_observations = self.actor.prepare(next_observations, self.device)
 
         self.step += 1
 
