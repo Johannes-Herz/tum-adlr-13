@@ -8,7 +8,8 @@ import numpy as np
 import torch
 
 from tactex.rl.environment import GridEnv
-from tactex.rl.networks import ActorNetwork
+from tactex.rl.networks import ActorNetwork, PolicyInput
+from tactex.rl.observation import ObservationMapper
 from tactex.rl.ppo_dataclass import PPOArgs
 from tactex.rl.trainer import (
     iter_grid_split,
@@ -30,7 +31,14 @@ def evaluate(
             action = rng.uniform(0.0, tau, size=2).astype(np.float32)
         else:
             obs = torch.as_tensor(observation, dtype=torch.float32, device=device)
-            action = actor(obs.unsqueeze(0)).sample()[0].remainder(tau).cpu().numpy()
+            # GridEnv exposes free, contact, prediction in that order.
+            free, contact, pred = obs
+            obs = torch.stack(
+                (contact, free, 1 - free - contact, pred, 4 * pred * (1 - pred))
+            )
+            progress = obs.new_tensor([[env.num_rays / env.max_rays]])
+            inputs = PolicyInput(obs.unsqueeze(0), progress)
+            action = actor.predict_angles(inputs)[0].cpu().numpy()
 
         observation, _, terminated, truncated, info = env.step(action)
         if terminated or truncated:
@@ -82,8 +90,9 @@ def main() -> None:
     checkpoint = torch.load(
         args.actor_path.expanduser(), map_location="cpu", weights_only=True
     )
-    actor = ActorNetwork(in_channels=checkpoint["in_channels"])
-    actor.load_state_dict(checkpoint["model_state_dict"])
+    keys = ["traversal_grids", "predictions", "uncertainties"]
+    actor = ActorNetwork(ObservationMapper(candidates[0][0].shape[-1]).space, keys)
+    actor.load_checkpoint(checkpoint)
     actor.to(device).eval()
 
     predict_batch = make_reconstruction_callback(

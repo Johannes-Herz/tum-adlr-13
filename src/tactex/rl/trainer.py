@@ -185,6 +185,7 @@ class PPOTrainer:
         self.actor = ActorNetwork(
             observation_space=self.observation_space,
             observation_keys=actor_observation_keys,
+            radial_offset=config.ppo.radial_offset,
         ).to(self.device)
         self.critic = CriticNetwork(
             observation_space=self.observation_space,
@@ -433,6 +434,7 @@ class PPOTrainer:
                 key: value.cpu() for key, value in self.actor.state_dict().items()
             },
             "in_channels": self.actor.in_channels,
+            "radial_offset": self.actor.radial_offset,
         }
         with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
             temporary = Path(tmp.name)

@@ -135,6 +135,7 @@ class PPOConfig(FileConfig):
     """Additional settings for the custom PPO trainer."""
 
     custom: bool = Field(default=True)
+    radial_offset: bool = False
     epochs_per_rollout: int = Field(default=4, gt=0)
     num_minibatches: int = Field(default=4, gt=0)
     num_rollouts: int = Field(default=50, gt=0)
@@ -159,6 +160,7 @@ class TrainConfig(FileConfig):
 
     name: str | None = Field(default=None)
     visualization_run_name: str | None = None
+    visualization_index: int | None = Field(default=None, ge=0)
     seed: int = Field(default=42, ge=0)
     device: torch.device = Field(
         default=torch.device("cuda" if torch.cuda.is_available() else "cpu")

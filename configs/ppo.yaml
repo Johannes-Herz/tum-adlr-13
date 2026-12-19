@@ -1,6 +1,7 @@
 name: null
-visualization_run_name: "custom_ppo_ppo_['03797390', '04225987']_res64_20261214_1758"
-seed: 42
+visualization_run_name: "custom_ppo_ppo_['03797390', '04225987']_res64_20261215_2249"
+visualization_index: 97  # Validation index for grid 943 in 03797390 (v002)
+seed: 1234
 device: cuda
 ckpt_every: 200
 ckpt_path: null
@@ -39,7 +40,7 @@ reward:
   scale: 100
 
 action:
-  type: absolute.angle #direction.vector
+  type: absolute.angle
 
 env:
   num_envs: 16
@@ -55,17 +56,18 @@ algorithm:
   type: ppo
   sb3: false
   checkpoint_path: null
-  learning_rate: 3.0e-4
+  learning_rate: 1.0e-4
   n_steps: 200                # in custom ppo: num_steps_per_rollout || batch_size = n_steps * num_envs
-  ent_coef: 0.01
+  ent_coef: 0.005
 
 ppo:
   custom: true
+  radial_offset: true  # Learn start + deviation from the opposite point
   epochs_per_rollout: 8
   num_minibatches: 10          # minibatch_size = batch_size / num_minibatches
-  num_rollouts: 70
+  num_rollouts: 200
   val_every: 1  # Rollouts between validations, 0 disables validation
-  end_lr: 1.0e-7
+  end_lr: 5.0e-6
   clip_eps: 0.2
   vf_coeff: 0.2
   eps: 1.0e-8        # Für die Normalisierung der Advantages
