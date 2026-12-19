@@ -77,8 +77,8 @@ class PPOAgent:
         return actions, log_probs, values
 
     def sample_angles(self, observations: Observation) -> np.ndarray:
-        distribution = self.actor(self._observations_to_tensor(observations))
-        return distribution.sample().remainder(math.tau).cpu().numpy()
+        inputs = self._observations_to_tensor(observations)
+        return self.actor.predict_angles(inputs).cpu().numpy()
 
     def step_env(self) -> dict:
         """
@@ -87,7 +87,9 @@ class PPOAgent:
         observations = self.next_observations
         actions, log_probs, values = self.choose_action(observations)
 
-        env_action = self.envs.action_mapper.from_angles(actions.cpu().numpy())
+        # PPO stores the original sample so log_prob uses the same coordinates.
+        angles = self.actor.ray_angles(actions)
+        env_action = self.envs.action_mapper.from_angles(angles.cpu().numpy())
 
         # Step the environment
         next_observations, rewards, terminateds, truncateds, infos = self.envs.step(

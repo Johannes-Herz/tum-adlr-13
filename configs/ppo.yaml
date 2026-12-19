@@ -61,6 +61,7 @@ algorithm:
 
 ppo:
   custom: true
+  radial_offset: true  # Learn start + deviation from the opposite point
   epochs_per_rollout: 8
   num_minibatches: 10          # minibatch_size = batch_size / num_minibatches
   num_rollouts: 70

@@ -135,6 +135,7 @@ class PPOConfig(FileConfig):
     """Additional settings for the custom PPO trainer."""
 
     custom: bool = Field(default=True)
+    radial_offset: bool = False
     epochs_per_rollout: int = Field(default=4, gt=0)
     num_minibatches: int = Field(default=4, gt=0)
     num_rollouts: int = Field(default=50, gt=0)
