@@ -1,0 +1,65 @@
+name: null
+seed: 42
+device: cuda
+ckpt_every: 200
+ckpt_path: null
+video_every: 100
+
+data:
+  type: presplit
+  datasets:
+    - name: "03797390"
+      version: 2
+      limits:
+        val: 100
+  resolution: 64
+  in_memory: true
+
+reconstructor:
+  model:
+    type: resunet
+    ckpt_path: reconstruction/03624134/d3w858hy/best.pt
+
+reward:
+  iou: {soft: true, threshold: 0.5, eps: 1.0e-8}
+  empty_ray: {weight: 0.05}
+
+action:
+  type: direction.vector
+
+env:
+  num_envs: 16
+  max_rays: 20
+
+algorithm:
+  type: custom.ppo
+  ckpt_path: null
+
+  # Rollouts and validation
+  n_steps: 128
+  num_rollouts: 100
+  epochs_per_rollout: 4
+  num_minibatches: 4
+  val_every: 1
+
+  # Optimization
+  learning_rate: 3.0e-4
+  end_lr: 1.0e-7
+  clip_eps: 0.2
+  ent_coef: 0.01
+  vf_coeff: 0.2
+  eps: 1.0e-8
+  max_grad_norm: 0.5
+  gamma: 0.99
+  gae_lambda: 0.95
+
+  # Policy inputs and ray angles
+  radial_offset: false
+  actor_observation_keys: [traversal_grids, predictions, uncertainties]
+  critic_observation_keys: [traversal_grids, predictions, uncertainties]
+
+wandb:
+  entity: tum-adlr-13
+  project: demo
+  run_id: null
+  run_name: null
