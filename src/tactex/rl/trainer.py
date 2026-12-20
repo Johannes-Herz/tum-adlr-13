@@ -185,7 +185,7 @@ class PPOTrainer:
         self.actor = ActorNetwork(
             observation_space=self.observation_space,
             observation_keys=actor_observation_keys,
-            radial_offset=config.ppo.radial_offset,
+            radial_offset=config.algorithm.radial_offset,
         ).to(self.device)
         self.critic = CriticNetwork(
             observation_space=self.observation_space,
@@ -456,6 +456,9 @@ class PPOTrainer:
         start_step = self.agent.step
 
         num_rollouts = self.config.algorithm.num_rollouts
+        tqdm.write(
+            f"Custom PPO: training for {num_rollouts * self.batch_size} timesteps."
+        )
         val_every = self.config.algorithm.val_every
         best_iou = -1.0
         run_name = (run.name if run is not None else None) or self.config.name
