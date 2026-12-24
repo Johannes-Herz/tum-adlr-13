@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 from typing import Any, Literal
 
@@ -7,7 +8,9 @@ from stable_baselines3.common.callbacks import EvalCallback
 from stable_baselines3.common.utils import configure_logger
 from stable_baselines3.common.vec_env import VecEnv, VecMonitor
 from torch.utils.data import ConcatDataset
+from tqdm import tqdm
 
+import wandb
 from tactex.configs.data import DataConfig as BaseDataConfig
 from tactex.data.datasets import build_dataset
 from tactex.manager import ModuleManager
@@ -301,29 +304,18 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             algorithm,
         )
 
-    def _train(self, cfg: TrainConfig, run_dir: Path, run: WandBRun | None) -> None:
+    def _train(
+        self, cfg: TrainConfig, run_dir: Path, run: WandBRun | None
+    ) -> BaseAlgorithm | PPOTrainer:
         (
             reconstructor,
-            env,
+            _env,
             eval_env,
             algorithm,
         ) = self._build_modules(cfg=cfg)
 
-        if isinstance(cfg.algorithm, CustomPPOConfig):
-            # For custom PPO, we use our own PPOTrainer class instead of the SB3 PPO class.
-
-            ppo_trainer = algorithm
-            run = run.run if run is not None else None
-
-            # For now, use same logger as sb3
-            logger = configure_logger(
-                tensorboard_log=f"{run_dir / 'tensorboard'}",
-                tb_log_name="custom_ppo",
-            )
-            try:
-                return ppo_trainer.train(wandb_run=run, logger=logger)
-            finally:
-                logger.close()
+        if isinstance(algorithm, PPOTrainer):
+            return self._train_custom(cfg, algorithm, run_dir, run)
 
         callbacks: list = self._get_callbacks(
             cfg=cfg, eval_env=eval_env, run_dir=run_dir, run=run
@@ -337,3 +329,47 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             callback=callbacks,
         )
         return algorithm
+
+    def _train_custom(
+        self, cfg: TrainConfig, trainer: PPOTrainer, run_dir: Path, run: WandBRun | None
+    ) -> PPOTrainer:
+        logger = configure_logger(
+            tensorboard_log=str(run_dir / "tensorboard"), tb_log_name="custom_ppo"
+        )
+        start_time = time.perf_counter()
+        start_step = trainer.agent.step * trainer.num_envs
+        try:
+            for _ in tqdm(
+                range(trainer.completed_rollouts, cfg.algorithm.num_rollouts),
+                desc="PPO training",
+                unit="rollout",
+            ):
+                metrics = trainer.train_rollout()
+                steps = trainer.agent.step * trainer.num_envs
+                rollout = trainer.completed_rollouts
+                if cfg.algorithm.val_every and (
+                    rollout % cfg.algorithm.val_every == 0
+                    or rollout == cfg.algorithm.num_rollouts
+                ):
+                    metrics.update(trainer.validation_phase())
+                    score = metrics["val/final_iou_mean"]
+                    if score > trainer.best_iou:
+                        trainer.best_iou = score
+                        trainer._save_actor(run_dir / "best.pt")
+                metrics["time/fps"] = (steps - start_step) / (
+                    time.perf_counter() - start_time
+                )
+                for name, value in metrics.items():
+                    logger.record(name, value)
+                logger.dump(step=steps)
+            actor_path = run_dir / "best.pt"
+            if not actor_path.exists():
+                actor_path = run_dir / "ppo_actor.pt"
+                trainer._save_actor(actor_path)
+            if run is not None:
+                artifact = wandb.Artifact(f"ppo-actor-{run.run.id}", type="model")
+                artifact.add_file(str(actor_path))
+                run.run.log_artifact(artifact, aliases=["latest"])
+            return trainer
+        finally:
+            logger.close()
