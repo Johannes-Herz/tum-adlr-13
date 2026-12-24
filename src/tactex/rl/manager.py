@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, Literal
 
+import numpy as np
 import torch
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import EvalCallback
@@ -367,6 +368,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         start_time = time.perf_counter()
         start_step = trainer.agent.step * trainer.num_envs
         last_checkpoint = start_step
+        last_video = start_step
         try:
             for _ in tqdm(
                 range(trainer.completed_rollouts, cfg.algorithm.num_rollouts),
@@ -394,6 +396,9 @@ class TrainManager(BaseTrainManager[TrainConfig]):
                 if cfg.ckpt_every and steps - last_checkpoint >= cfg.ckpt_every:
                     self._save_custom_checkpoint(trainer, run_dir / "latest.pt")
                     last_checkpoint = steps
+                if run is not None and steps - last_video >= cfg.video_every:
+                    self._log_custom_video(trainer, run)
+                    last_video = steps
             self._save_custom_checkpoint(trainer, run_dir / "latest.pt")
             if run is not None:
                 for alias in ("best", "latest"):
@@ -407,3 +412,29 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             return trainer
         finally:
             logger.close()
+
+    @staticmethod
+    @torch.inference_mode()
+    def _log_custom_video(trainer: PPOTrainer, run: WandBRun) -> None:
+        env = trainer.eval_env
+        was_training = trainer.actor.training
+        trainer.actor.eval()
+        frames = []
+        try:
+            obs, _ = env.reset(indices=np.zeros(env.num_envs, dtype=int))
+            for _ in range(env.max_rays):
+                inputs = trainer.actor.prepare(obs, trainer.device)
+                angles = (
+                    trainer.actor.predict_angles(inputs, deterministic=True)
+                    .cpu()
+                    .numpy()
+                )
+                obs, *_ = env.step(env.action_mapper.from_angles(angles))
+                frame = env.render()
+                if frame is not None:
+                    frames.append(frame)
+        finally:
+            trainer.actor.train(was_training)
+        if frames:
+            video = np.transpose(np.stack(frames), (0, 3, 1, 2))
+            run.run.log({"eval/rollout": wandb.Video(video, fps=4, format="gif")})
