@@ -397,7 +397,7 @@ class PPOTrainer:
     def state_dict(self) -> dict:
         """Keep actor export fields compatible with existing evaluation tools."""
         return {
-            "model_state_dict": self.actor.state_dict(),
+            "actor_state_dict": self.actor.state_dict(),
             "in_channels": self.actor.in_channels,
             "radial_offset": self.actor.radial_offset,
             "critic_state_dict": self.critic.state_dict(),
@@ -410,3 +410,21 @@ class PPOTrainer:
             "algorithm_config": self.config.model_dump(mode="json"),
             "buffer_rng_state": self.buffer.rng.get_state(),
         }
+
+    def load_state_dict(self, checkpoint: dict) -> None:
+        """Restore training state; collection starts with freshly reset environments."""
+        if checkpoint.get("num_envs", self.num_envs) != self.num_envs:
+            raise ValueError(
+                "Resuming a training checkpoint requires the same num_envs."
+            )
+        self.actor.load_checkpoint(checkpoint)
+        # Actor-only checkpoints initialize a new training run.
+        if "critic_state_dict" not in checkpoint:
+            return
+        self.critic.load_state_dict(checkpoint["critic_state_dict"])
+        self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+        self.lr_scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+        self.completed_rollouts = checkpoint["completed_rollouts"]
+        self.agent.step = checkpoint["agent_step"]
+        self.best_iou = checkpoint["best_iou"]
+        self.buffer.rng.set_state(checkpoint["buffer_rng_state"].cpu())

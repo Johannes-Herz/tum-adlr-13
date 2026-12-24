@@ -83,7 +83,7 @@ def main() -> None:
         args.actor_path.expanduser(), map_location="cpu", weights_only=True
     )
     actor = ActorNetwork(in_channels=checkpoint["in_channels"])
-    actor.load_state_dict(checkpoint["model_state_dict"])
+    actor.load_checkpoint(checkpoint)
     actor.to(device).eval()
 
     predict_batch = make_reconstruction_callback(

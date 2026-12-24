@@ -186,6 +186,23 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
         )
         agent = PPOAgent(actor, critic, buffer, env, device=device)
         trainer = PPOTrainer(cfg, agent, optimizer, scheduler, eval_env)
+        if cfg.ckpt_path is not None:
+            path = cfg.ckpt_path
+            if not path.is_absolute():
+                path = get_settings().models_root / path
+            checkpoint = torch.load(path, map_location=device, weights_only=False)
+            if checkpoint.get("radial_offset", False) != cfg.radial_offset:
+                raise ValueError("Checkpoint and config disagree on radial_offset.")
+            saved_config = checkpoint.get("algorithm_config")
+            if saved_config is not None:
+                for field in (
+                    "actor_observation_keys",
+                    "critic_observation_keys",
+                    "radial_offset",
+                ):
+                    if saved_config[field] != getattr(cfg, field):
+                        raise ValueError(f"Checkpoint and config disagree on {field}.")
+            trainer.load_state_dict(checkpoint)
         return trainer
 
 

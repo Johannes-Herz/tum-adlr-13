@@ -63,9 +63,8 @@ class ActorNetwork(nn.Module):
         ### what the first one is, or does the model learn it on its own
 
     def load_checkpoint(self, checkpoint: dict) -> None:
-        self.load_state_dict(checkpoint["model_state_dict"])
-        # Earlier checkpoints sampled two absolute angles.
-        self.radial_offset = checkpoint.get("radial_offset", False)
+        self.load_state_dict(checkpoint["actor_state_dict"])
+        self.radial_offset = checkpoint["radial_offset"]
 
     def ray_angles(self, actions: Tensor) -> Tensor:
         """Decode policy samples only at the environment boundary."""
