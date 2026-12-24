@@ -6,7 +6,7 @@ from typing import Any, Literal
 import numpy as np
 import torch
 from stable_baselines3.common.base_class import BaseAlgorithm
-from stable_baselines3.common.callbacks import EvalCallback
+from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 from stable_baselines3.common.utils import configure_logger
 from stable_baselines3.common.vec_env import VecEnv, VecMonitor
 from torch.utils.data import ConcatDataset
@@ -217,14 +217,25 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         run_dir: Path,
         run: WandBRun | None,
     ) -> list:
-        callbacks: list = []
+        if cfg.is_sb3:
+            return self._get_sb3_callbacks(cfg, eval_env, run_dir, run)
+        return []
+
+    def _get_sb3_callbacks(
+        self,
+        cfg: TrainConfig,
+        eval_env: TactexEnv | VecEnv,
+        run_dir: Path,
+        run: WandBRun | None,
+    ) -> list[BaseCallback]:
+        callbacks: list[BaseCallback] = []
         tactex_eval_env: TactexEnv = (
             eval_env if isinstance(eval_env, TactexEnv) else eval_env.venv.env
         )
         num_envs: int = cfg.env.num_envs
         eval_freq = max(cfg.ckpt_every // num_envs, 1)
         video_freq = max(cfg.video_every // num_envs, 1)
-        if cfg.ckpt_every > 0 and cfg.is_sb3:
+        if cfg.ckpt_every > 0:
             eval_callback: EvalCallback = EvalCallback(
                 eval_env=eval_env,
                 n_eval_episodes=min(
@@ -243,7 +254,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
                     save_to_wandb=run is not None,
                 )
             )
-        if cfg.is_sb3 and cfg.wandb is not None:
+        if cfg.wandb is not None:
             callbacks.append(
                 SB3WandBVideoCallback(
                     eval_env=tactex_eval_env,
@@ -333,12 +344,12 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             algorithm,
         ) = self._build_modules(cfg=cfg)
 
+        callbacks = self._get_callbacks(
+            cfg=cfg, eval_env=eval_env, run_dir=run_dir, run=run
+        )
         if isinstance(algorithm, PPOTrainer):
             return self._train_custom(cfg, algorithm, run_dir, run)
 
-        callbacks: list = self._get_callbacks(
-            cfg=cfg, eval_env=eval_env, run_dir=run_dir, run=run
-        )
         reconstructor.to(cfg.device).eval()
 
         algorithm.tensorboard_log = str(run_dir / "tensorboard")
