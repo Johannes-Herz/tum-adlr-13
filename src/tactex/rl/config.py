@@ -132,7 +132,11 @@ class CustomPPOConfig(_AlgorithmBase):
     epochs_per_rollout: int = Field(default=4, gt=0)
     num_minibatches: int = Field(default=4, gt=0)
     num_rollouts: int = Field(default=50, gt=0)
-    val_every: int = Field(default=5, ge=0)
+    val_every: int = Field(
+        default=5,
+        ge=0,
+        description="Validation interval in rollouts; 0 disables validation.",
+    )
     end_lr: float = Field(default=1e-7, gt=0)
     clip_eps: float = Field(default=0.2, gt=0)
     vf_coeff: float = Field(default=0.2, ge=0)
@@ -160,8 +164,16 @@ class TrainConfig(BaseTrainConfig):
 
     visualization_run_name: str | None = None
     visualization_index: int | None = Field(default=None, ge=0)
-    ckpt_every: int = Field(default=10_000, ge=0)
-    video_every: int = Field(default=1_000, gt=0)
+    ckpt_every: int = Field(
+        default=10_000,
+        ge=0,
+        description="Checkpoint interval in environment transitions; custom PPO checks after completed rollouts. 0 disables periodic saves.",
+    )
+    video_every: int = Field(
+        default=1_000,
+        gt=0,
+        description="Video interval in environment transitions; custom PPO checks after completed rollouts.",
+    )
 
     data: BaseDataConfig
     algorithm: AlgorithmConfig
