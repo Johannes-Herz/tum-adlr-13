@@ -1,5 +1,6 @@
 import time
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Literal
 
 import torch
@@ -330,6 +331,16 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         )
         return algorithm
 
+    @staticmethod
+    def _save_custom_checkpoint(trainer: PPOTrainer, path: Path) -> None:
+        with NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            temporary = Path(file.name)
+        try:
+            torch.save(trainer.state_dict(), temporary)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
     def _train_custom(
         self, cfg: TrainConfig, trainer: PPOTrainer, run_dir: Path, run: WandBRun | None
     ) -> PPOTrainer:
@@ -338,6 +349,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         )
         start_time = time.perf_counter()
         start_step = trainer.agent.step * trainer.num_envs
+        last_checkpoint = start_step
         try:
             for _ in tqdm(
                 range(trainer.completed_rollouts, cfg.algorithm.num_rollouts),
@@ -355,21 +367,26 @@ class TrainManager(BaseTrainManager[TrainConfig]):
                     score = metrics["val/final_iou_mean"]
                     if score > trainer.best_iou:
                         trainer.best_iou = score
-                        trainer._save_actor(run_dir / "best.pt")
+                        self._save_custom_checkpoint(trainer, run_dir / "best.pt")
                 metrics["time/fps"] = (steps - start_step) / (
                     time.perf_counter() - start_time
                 )
                 for name, value in metrics.items():
                     logger.record(name, value)
                 logger.dump(step=steps)
-            actor_path = run_dir / "best.pt"
-            if not actor_path.exists():
-                actor_path = run_dir / "ppo_actor.pt"
-                trainer._save_actor(actor_path)
+                if cfg.ckpt_every and steps - last_checkpoint >= cfg.ckpt_every:
+                    self._save_custom_checkpoint(trainer, run_dir / "latest.pt")
+                    last_checkpoint = steps
+            self._save_custom_checkpoint(trainer, run_dir / "latest.pt")
             if run is not None:
-                artifact = wandb.Artifact(f"ppo-actor-{run.run.id}", type="model")
-                artifact.add_file(str(actor_path))
-                run.run.log_artifact(artifact, aliases=["latest"])
+                for alias in ("best", "latest"):
+                    path = run_dir / f"{alias}.pt"
+                    if path.exists():
+                        artifact = wandb.Artifact(
+                            f"ppo-actor-{run.run.id}", type="model"
+                        )
+                        artifact.add_file(str(path))
+                        run.run.log_artifact(artifact, aliases=[alias])
             return trainer
         finally:
             logger.close()

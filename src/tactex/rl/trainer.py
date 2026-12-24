@@ -2,7 +2,6 @@ import re
 from collections import deque
 from collections.abc import Iterator
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 import numpy as np
 import torch
@@ -384,23 +383,6 @@ class PPOTrainer:
             )
         return metrics
 
-    def _save_actor(self, path: Path) -> None:
-        """Publish only complete checkpoints, even if training is interrupted."""
-        checkpoint = {
-            "model_state_dict": {
-                key: value.cpu() for key, value in self.actor.state_dict().items()
-            },
-            "in_channels": self.actor.in_channels,
-            "radial_offset": self.actor.radial_offset,
-        }
-        with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-            temporary = Path(tmp.name)
-        try:
-            torch.save(checkpoint, temporary)
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
-
     def train_rollout(self) -> dict[str, float]:
         """Collect one rollout and update the policy, returning metrics to the manager."""
         metrics = self.rollout_phase()
@@ -411,3 +393,20 @@ class PPOTrainer:
         metrics.update(self.learning_phase())
         self.completed_rollouts += 1
         return metrics
+
+    def state_dict(self) -> dict:
+        """Keep actor export fields compatible with existing evaluation tools."""
+        return {
+            "model_state_dict": self.actor.state_dict(),
+            "in_channels": self.actor.in_channels,
+            "radial_offset": self.actor.radial_offset,
+            "critic_state_dict": self.critic.state_dict(),
+            "optimizer_state_dict": self.optimizer.state_dict(),
+            "scheduler_state_dict": self.lr_scheduler.state_dict(),
+            "completed_rollouts": self.completed_rollouts,
+            "agent_step": self.agent.step,
+            "num_envs": self.num_envs,
+            "best_iou": self.best_iou,
+            "algorithm_config": self.config.model_dump(mode="json"),
+            "buffer_rng_state": self.buffer.rng.get_state(),
+        }
