@@ -13,6 +13,7 @@ from tactex.data.datasets import build_dataset
 from tactex.manager import ModuleManager
 from tactex.reconstruction.manager import ModelManager
 from tactex.rl.actions import ActionMapper
+from tactex.rl.buffer import RolloutBuffer
 from tactex.rl.callbacks import SB3Checkpointer, SB3WandBVideoCallback
 from tactex.rl.config import (
     ActionConfig,
@@ -25,7 +26,9 @@ from tactex.rl.config import (
     _RewardTermBase,
 )
 from tactex.rl.env import TactexEnv
+from tactex.rl.networks import ActorNetwork, CriticNetwork
 from tactex.rl.observation import ObservationMapper
+from tactex.rl.ppo import PPOAgent
 from tactex.rl.registry import (
     ACTION_MAPPERS,
     REWARD_FUNCTIONS,
@@ -35,6 +38,7 @@ from tactex.rl.registry import (
 from tactex.rl.rewards import RewardFunction, WeightedSumRewardFunction
 from tactex.rl.sb3 import TactexSB3Wrapper
 from tactex.rl.trainer import PPOTrainer
+from tactex.rl.training import create_optimizer
 from tactex.settings import VAL_SEED, get_settings
 from tactex.training.manager import TrainManager as BaseTrainManager
 from tactex.training.wandb import WandBRun
@@ -104,12 +108,13 @@ class EnvManager(ModuleManager[EnvConfig]):
 class AlgorithmManager(ModuleManager[AlgorithmConfig]):
     def build(
         self,
-        env: VecEnv,
+        env: TactexEnv | VecEnv,
         device: torch.device,
         seed: int,
-    ) -> BaseAlgorithm | None:
+        eval_env: TactexEnv | VecEnv,
+    ) -> BaseAlgorithm | PPOTrainer:
         if isinstance(self.config, CustomPPOConfig):
-            return None
+            return self._build_custom_ppo(env, eval_env, device, seed)
 
         cls: type[BaseAlgorithm] = SB3_ALGORITHMS[self.config.type]
         if self.config.ckpt_path is not None:
@@ -150,13 +155,34 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
 
     def _build_custom_ppo(
         self,
-        env: TactexEnv | VecEnv,
+        env: TactexEnv,
+        eval_env: TactexEnv,
         device: torch.device,
-        seed: int | None = None,
+        seed: int,
     ) -> PPOTrainer:
-        raise NotImplementedError(
-            "Custom PPO is built by PPOTrainer, not by AlgorithmManager. Implement here if you want to build a custom PPO trainer using AlgorithmManager."
+        cfg = self.config
+        actor = ActorNetwork(
+            env.single_observation_space,
+            cfg.actor_observation_keys,
+            radial_offset=cfg.radial_offset,
+        ).to(device)
+        critic = CriticNetwork(
+            env.single_observation_space, cfg.critic_observation_keys
+        ).to(device)
+        optimizer, scheduler = create_optimizer(
+            actor, critic, cfg.num_rollouts, cfg.learning_rate, cfg.end_lr
         )
+        batch_size = env.num_envs * cfg.n_steps
+        buffer = RolloutBuffer(
+            num_envs=env.num_envs,
+            batch_size=batch_size,
+            minibatch_size=batch_size // cfg.num_minibatches,
+            epochs_per_rollout=cfg.epochs_per_rollout,
+            rng=torch.Generator(device=device).manual_seed(seed),
+        )
+        agent = PPOAgent(actor, critic, buffer, env, device=device)
+        trainer = PPOTrainer(cfg, agent, optimizer, scheduler, eval_env)
+        return trainer
 
 
 class TrainManager(BaseTrainManager[TrainConfig]):
@@ -211,7 +237,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         torch.nn.Module,
         TactexEnv | VecEnv,
         TactexEnv | VecEnv,
-        BaseAlgorithm,
+        BaseAlgorithm | PPOTrainer,
     ]:
         resolution: int = cfg.data.resolution
 
@@ -259,10 +285,13 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         else:
             eval_env.reset(seed=VAL_SEED)
 
-        algorithm: BaseAlgorithm | None = AlgorithmManager(config=cfg.algorithm).build(
+        algorithm: BaseAlgorithm | PPOTrainer = AlgorithmManager(
+            config=cfg.algorithm
+        ).build(
             env=env,
             device=cfg.device,
             seed=cfg.seed,
+            eval_env=eval_env,
         )
 
         return (
@@ -283,7 +312,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         if isinstance(cfg.algorithm, CustomPPOConfig):
             # For custom PPO, we use our own PPOTrainer class instead of the SB3 PPO class.
 
-            ppo_trainer = PPOTrainer(config=cfg, envs=env, eval_env=eval_env)
+            ppo_trainer = algorithm
             run = run.run if run is not None else None
 
             # For now, use same logger as sb3

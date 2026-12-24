@@ -16,17 +16,15 @@ from tactex.paths import category_dir, res_dir, versioned_dir
 from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.metrics import build_metrics
 from tactex.reconstruction.unet import UNet
-from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
-from tactex.rl.config import TrainConfig
+from tactex.rl.buffer import RolloutMinibatch
+from tactex.rl.config import CustomPPOConfig
 from tactex.rl.env import TactexEnv
-from tactex.rl.networks import ActorNetwork, CriticNetwork
 from tactex.rl.ppo import PPOAgent
 from tactex.rl.ppo_objectives import (
     calc_clipped_surrogated_objective,
     calc_value_func_loss,
     calc_von_mises_entropy,
 )
-from tactex.rl.training import create_optimizer
 from tactex.rl.utils import grid_iou
 from tactex.settings import VAL_SEED, get_settings
 
@@ -151,74 +149,34 @@ def loss_from_probabilities(probabilities: Tensor, targets: Tensor) -> Tensor:
 
 
 class PPOTrainer:
-    def __init__(self, config: TrainConfig, envs: TactexEnv, eval_env: TactexEnv):
+    def __init__(
+        self,
+        config: CustomPPOConfig,
+        agent: PPOAgent,
+        optimizer: torch.optim.Optimizer,
+        lr_scheduler: torch.optim.lr_scheduler.LRScheduler,
+        eval_env: TactexEnv,
+    ):
         self.config = config
-        self.envs = envs
+        self.agent = agent
+        self.actor = agent.actor
+        self.critic = agent.critic
+        self.buffer = agent.buffer
+        self.envs = agent.envs
         self.eval_env = eval_env
-        # self.run_name = (
-        #     f"{config.wandb.project}_seed{config.seed}_{time.strftime('%Y%m%d_%H%M%S')}"
-        # )
-
-        self.device = torch.device(config.device)
-
+        self.device = agent.device
+        self.optimizer = optimizer
+        self.lr_scheduler = lr_scheduler
+        self.num_envs = self.envs.num_envs
+        self.num_steps_per_rollout = config.n_steps
+        self.batch_size = self.num_envs * config.n_steps
         self.reconstruction_metrics = build_metrics(
             loss_fn=loss_from_probabilities, threshold=0.5
         ).to(self.device)
-
-        self.num_envs = self.envs.num_envs
-
-        # self.action_shape = self.envs.single_action_space.shape
-
-        self.observation_space = self.envs.single_observation_space
-        actor_observation_keys = config.algorithm.actor_observation_keys
-        critic_observation_keys = config.algorithm.critic_observation_keys
-
-        self.batch_size = config.env.num_envs * config.algorithm.n_steps
-
-        self.num_steps_per_rollout = config.algorithm.n_steps
-
         self.episode_returns = np.zeros(self.num_envs, dtype=np.float64)
         self.episode_lengths = np.zeros(self.num_envs, dtype=np.int64)
         self.recent_returns: deque[float] = deque(maxlen=100)
         self.recent_lengths: deque[int] = deque(maxlen=100)
-
-        self.actor = ActorNetwork(
-            observation_space=self.observation_space,
-            observation_keys=actor_observation_keys,
-            radial_offset=config.algorithm.radial_offset,
-        ).to(self.device)
-        self.critic = CriticNetwork(
-            observation_space=self.observation_space,
-            observation_keys=critic_observation_keys,
-        ).to(self.device)
-
-        self.optimizer, self.lr_scheduler = create_optimizer(
-            actor=self.actor,
-            critic=self.critic,
-            num_rollouts=config.algorithm.num_rollouts,
-            initial_lr=config.algorithm.learning_rate,
-            end_lr=config.algorithm.end_lr,
-        )
-
-        if self.batch_size % config.algorithm.num_minibatches != 0:
-            raise ValueError(
-                f"Batch size {self.batch_size} is not divisible by number of minibatches {config.algorithm.num_minibatches}"
-            )
-        self.buffer = RolloutBuffer(
-            num_envs=self.num_envs,
-            batch_size=self.batch_size,
-            minibatch_size=self.batch_size // config.algorithm.num_minibatches,
-            epochs_per_rollout=config.algorithm.epochs_per_rollout,
-            rng=torch.Generator(device=self.device).manual_seed(config.seed),
-        )
-
-        self.agent = PPOAgent(
-            actor=self.actor,
-            critic=self.critic,
-            buffer=self.buffer,
-            envs=self.envs,
-            device=self.device,
-        )
 
     @torch.no_grad()
     def rollout_phase(self) -> dict[str, float]:
@@ -341,13 +299,13 @@ class PPOTrainer:
         values = self.agent.critic(minibatch.observations)
         log_ratio = angle_distribution.log_prob(minibatch.actions) - minibatch.log_probs
         ratio = log_ratio.exp()
-        clip_eps = self.config.algorithm.clip_eps
+        clip_eps = self.config.clip_eps
 
         clipped_surrogate_objective = calc_clipped_surrogated_objective(
             ratio=ratio,
             minibatch_advantages=minibatch.advantages,
             clip_eps=clip_eps,
-            eps=self.config.algorithm.eps,
+            eps=self.config.eps,
         )
 
         critic_loss = calc_value_func_loss(
@@ -355,9 +313,9 @@ class PPOTrainer:
             minibatch_returns=minibatch.returns,
             vf_coeff=1.0,
         )
-        value_func_loss = self.config.algorithm.vf_coeff * critic_loss
+        value_func_loss = self.config.vf_coeff * critic_loss
         entropy = calc_von_mises_entropy(angle_distribution)
-        entropy_bonus = self.config.algorithm.ent_coef * entropy
+        entropy_bonus = self.config.ent_coef * entropy
 
         total_objective = clipped_surrogate_objective - value_func_loss + entropy_bonus
 
@@ -387,8 +345,8 @@ class PPOTrainer:
         """
 
         minibatches = self.agent.get_minibatches(
-            gamma=self.config.algorithm.gamma,
-            gae_lambda=self.config.algorithm.gae_lambda,
+            gamma=self.config.gamma,
+            gae_lambda=self.config.gae_lambda,
         )
         minibatch_metrics = []
         for minibatch in minibatches:
@@ -398,13 +356,13 @@ class PPOTrainer:
             nn.utils.clip_grad_norm_(
                 list(self.agent.actor.parameters())
                 + list(self.agent.critic.parameters()),
-                max_norm=self.config.algorithm.max_grad_norm,
+                max_norm=self.config.max_grad_norm,
             )
             self.optimizer.step()
             self.optimizer.zero_grad()
         self.lr_scheduler.step()
 
-        num_minibatches = self.config.algorithm.num_minibatches
+        num_minibatches = self.config.num_minibatches
         last_epoch_metrics = minibatch_metrics[-num_minibatches:]
         metrics = {}
         for name in minibatch_metrics[0]:
