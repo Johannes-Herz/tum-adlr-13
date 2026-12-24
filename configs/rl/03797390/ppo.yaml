@@ -23,6 +23,9 @@ reconstructor:
 reward:
   iou: {soft: true, threshold: 0.5, eps: 1.0e-8}
   empty_ray: {weight: 0.05}
+  step: {weight: 0.01}
+  repeat_ray: {weight: 0.03, tolerance_deg: 15}
+  near_contact: {weight: 0.015, threshold: 5}
 
 action:
   type: direction.vector
