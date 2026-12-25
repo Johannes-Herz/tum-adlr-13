@@ -237,7 +237,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         """
         if cfg.is_sb3:
             return self._get_sb3_callbacks(cfg, eval_env, run_dir, run)
-        return []
+        return self._get_custom_callbacks(cfg, run_dir, run)
 
     def _get_custom_callbacks(
         self,
@@ -404,7 +404,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             cfg=cfg, eval_env=eval_env, run_dir=run_dir, run=run
         )
         if isinstance(algorithm, PPOTrainer):
-            return self._train_custom(cfg, algorithm, run_dir, run)
+            return self._train_custom(cfg, algorithm, run_dir, callbacks)
 
         reconstructor.to(cfg.device).eval()
 
@@ -437,16 +437,22 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             temporary.unlink(missing_ok=True)
 
     def _train_custom(
-        self, cfg: TrainConfig, trainer: PPOTrainer, run_dir: Path, run: WandBRun | None
+        self,
+        cfg: TrainConfig,
+        trainer: PPOTrainer,
+        run_dir: Path,
+        callbacks: list[PPOCallback],
     ) -> PPOTrainer:
         logger = configure_logger(
             tensorboard_log=str(run_dir / "tensorboard"), tb_log_name="custom_ppo"
         )
         start_time = time.perf_counter()
         start_step = trainer.agent.step * trainer.num_envs
-        last_checkpoint = start_step
-        last_video = start_step
         try:
+            # Callbacks are created in order of execution.
+            for callback in callbacks:
+                callback.on_training_start(trainer)
+
             for _ in tqdm(
                 range(trainer.completed_rollouts, cfg.algorithm.num_rollouts),
                 desc="PPO training",
@@ -454,38 +460,17 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             ):
                 metrics = trainer.train_rollout()
                 steps = trainer.agent.step * trainer.num_envs
-                rollout = trainer.completed_rollouts
-                if cfg.algorithm.val_every and (
-                    rollout % cfg.algorithm.val_every == 0
-                    or rollout == cfg.algorithm.num_rollouts
-                ):
-                    metrics.update(trainer.validation_phase())
-                    score = metrics["val/final_iou_mean"]
-                    if score > trainer.best_iou:
-                        trainer.best_iou = score
-                        self._save_custom_checkpoint(trainer, run_dir / "best.pt")
-                metrics["time/fps"] = (steps - start_step) / (
+                for callback in callbacks:
+                    callback.on_rollout_end(trainer, metrics)
+                metrics["env_steps/s"] = (steps - start_step) / (
                     time.perf_counter() - start_time
                 )
                 for name, value in metrics.items():
                     logger.record(name, value)
                 logger.dump(step=steps)
-                if cfg.ckpt_every and steps - last_checkpoint >= cfg.ckpt_every:
-                    self._save_custom_checkpoint(trainer, run_dir / "latest.pt")
-                    last_checkpoint = steps
-                if run is not None and steps - last_video >= cfg.video_every:
-                    self._log_custom_video(trainer, run)
-                    last_video = steps
-            self._save_custom_checkpoint(trainer, run_dir / "latest.pt")
-            if run is not None:
-                for alias in ("best", "latest"):
-                    path = run_dir / f"{alias}.pt"
-                    if path.exists():
-                        artifact = wandb.Artifact(
-                            f"ppo-actor-{run.run.id}", type="model"
-                        )
-                        artifact.add_file(str(path))
-                        run.run.log_artifact(artifact, aliases=[alias])
+
+            for callback in callbacks:
+                callback.on_training_end(trainer)
             return trainer
         finally:
             logger.close()
