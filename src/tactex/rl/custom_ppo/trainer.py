@@ -265,7 +265,7 @@ class PPOTrainer:
                     for step in range(eval_env.max_rays):
                         angles = self.agent.sample_angles(obs)
                         obs, *_ = eval_env.step(
-                            eval_env.action_mapper.from_angles(angles)
+                            eval_env.action_mapper.from_custom_ppo_angles(angles)
                         )
                         iou[step] += grid_iou(
                             obs["predictions"][:, 0], eval_env.state.occupancy_grids
@@ -412,11 +412,11 @@ class PPOTrainer:
         return metrics
 
     def state_dict(self) -> dict:
-        """Keep actor export fields compatible with existing evaluation tools."""
+        """Include the sample convention alongside the actor weights for inference."""
         return {
             "actor_state_dict": self.actor.state_dict(),
             "in_channels": self.actor.in_channels,
-            "radial_offset": self.actor.radial_offset,
+            "sample_space": self.envs.action_mapper.sample_space,
             "critic_state_dict": self.critic.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
             "scheduler_state_dict": self.lr_scheduler.state_dict(),
@@ -434,7 +434,7 @@ class PPOTrainer:
             raise ValueError(
                 "Resuming a training checkpoint requires the same num_envs."
             )
-        self.actor.load_checkpoint(checkpoint)
+        self.actor.load_state_dict(checkpoint["actor_state_dict"])
         # Actor-only checkpoints initialize a new training run.
         if "critic_state_dict" not in checkpoint:
             return

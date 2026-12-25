@@ -172,7 +172,6 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
         actor = ActorNetwork(
             env.single_observation_space,
             cfg.actor_observation_keys,
-            radial_offset=cfg.radial_offset,
         ).to(device)
         critic = CriticNetwork(
             env.single_observation_space, cfg.critic_observation_keys
@@ -195,14 +194,18 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
             if not path.is_absolute():
                 path = get_settings().models_root / path
             checkpoint = torch.load(path, map_location=device, weights_only=False)
-            if checkpoint.get("radial_offset", False) != cfg.radial_offset:
-                raise ValueError("Checkpoint and config disagree on radial_offset.")
+            sample_space = checkpoint["sample_space"]
+            expected_sample_space = env.action_mapper.sample_space
+            if sample_space != expected_sample_space:
+                raise ValueError(
+                    f"Checkpoint uses {sample_space!r}, but the configured action mapper "
+                    f"expects {expected_sample_space!r}."
+                )
             saved_config = checkpoint.get("algorithm_config")
             if saved_config is not None:
                 for field in (
                     "actor_observation_keys",
                     "critic_observation_keys",
-                    "radial_offset",
                 ):
                     if saved_config[field] != getattr(cfg, field):
                         raise ValueError(f"Checkpoint and config disagree on {field}.")

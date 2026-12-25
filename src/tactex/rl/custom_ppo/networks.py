@@ -1,5 +1,3 @@
-import math
-from math import tau
 from typing import NamedTuple
 
 import gymnasium as gym
@@ -18,18 +16,15 @@ class PolicyInput(NamedTuple):
 
 
 class ActorNetwork(nn.Module):
-    """Choose one start and one end angle from the current reconstruction."""
+    """Parameterize two circular distributions from the current reconstruction."""
 
     def __init__(
         self,
         observation_space: gym.spaces.Dict,
         observation_keys: list[str],
-        *,
-        radial_offset: bool = False,
     ):
         super().__init__()
 
-        self.radial_offset = radial_offset
         self.observation_keys = [k for k in observation_keys if k != "progress"]
         self.in_channels = sum(
             observation_space[k].shape[0] for k in self.observation_keys
@@ -61,26 +56,6 @@ class ActorNetwork(nn.Module):
         ### For now use VonMises distribution
         ### Note: jsut 4 outputs, or maybe angle dist. output for 2nd angle htat depends on 1st, as it is important for the 2nd angle,
         ### what the first one is, or does the model learn it on its own
-
-    def load_checkpoint(self, checkpoint: dict) -> None:
-        self.load_state_dict(checkpoint["actor_state_dict"])
-        self.radial_offset = checkpoint["radial_offset"]
-
-    def ray_angles(self, actions: Tensor) -> Tensor:
-        """Decode policy samples only at the environment boundary."""
-        if self.radial_offset:
-            start = actions[:, 0]
-            offset = actions[:, 1]
-
-            end = start + math.pi + offset
-            actions = torch.stack((start, end), dim=-1)
-        return actions.remainder(tau)
-
-    def predict_angles(
-        self, observation: PolicyInput, deterministic: bool = False
-    ) -> Tensor:
-        dist = self(observation)
-        return self.ray_angles(dist.base_dist.loc if deterministic else dist.sample())
 
     def prepare(self, obs: Observation, device: torch.device | str) -> PolicyInput:
         """Pack grid channels once for both networks, keeping progress scalar."""

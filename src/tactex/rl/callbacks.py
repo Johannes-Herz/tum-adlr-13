@@ -339,13 +339,8 @@ class PPOWandBVideoCallback(PPOCallback):
         try:
             obs, _ = env.reset(indices=np.zeros(env.num_envs, dtype=int))
             for _ in range(env.max_rays):
-                inputs = trainer.actor.prepare(obs, trainer.device)
-                angles = (
-                    trainer.actor.predict_angles(inputs, deterministic=True)
-                    .cpu()
-                    .numpy()
-                )
-                obs, *_ = env.step(env.action_mapper.from_angles(angles))
+                angles = trainer.agent.sample_angles(obs, deterministic=True)
+                obs, *_ = env.step(env.action_mapper.from_custom_ppo_angles(angles))
                 frame = env.render()
                 if frame is not None:
                     frames.append(frame)

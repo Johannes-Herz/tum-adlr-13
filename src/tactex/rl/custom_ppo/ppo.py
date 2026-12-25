@@ -58,14 +58,19 @@ class PPOAgent:
         log_probs = angle_distribution.log_prob(
             actions
         )  # Joint log probability of both angles (one action)
-
         values = self.critic(observations)
 
         return actions, log_probs, values
 
-    def sample_angles(self, observations: Observation) -> np.ndarray:
+    @torch.no_grad()
+    def sample_angles(
+        self, observations: Observation, deterministic: bool = False
+    ) -> np.ndarray:
+        """Return circular policy samples for the environment's action mapper."""
         inputs = self.actor.prepare(observations, self.device)
-        return self.actor.predict_angles(inputs).cpu().numpy()
+        distribution = self.actor(inputs)
+        angles = distribution.base_dist.loc if deterministic else distribution.sample()
+        return angles.cpu().numpy()
 
     def step_env(self) -> dict:
         """
@@ -75,8 +80,9 @@ class PPOAgent:
         actions, log_probs, values = self.choose_action(observations)
 
         # PPO stores the original sample so log_prob uses the same coordinates.
-        angles = self.actor.ray_angles(actions)
-        env_action = self.envs.action_mapper.from_angles(angles.cpu().numpy())
+        env_action = self.envs.action_mapper.from_custom_ppo_angles(
+            actions.cpu().numpy()
+        )
 
         # Step the environment
         next_observations, rewards, terminateds, truncateds, infos = self.envs.step(

@@ -128,7 +128,6 @@ class CustomPPOConfig(_AlgorithmBase):
     type: Literal["custom.ppo"]
     n_steps: int = Field(default=128, gt=0)
     ent_coef: float = Field(default=0.0, ge=0)
-    radial_offset: bool = False
     epochs_per_rollout: int = Field(default=4, gt=0)
     num_minibatches: int = Field(default=4, gt=0)
     num_rollouts: int = Field(default=50, gt=0)
