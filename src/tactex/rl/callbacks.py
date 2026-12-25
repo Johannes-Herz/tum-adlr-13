@@ -245,7 +245,9 @@ class PPOCheckpointer(PPOCallback):
         for alias in ("best", "latest"):
             path = self.save_dir / f"{alias}.pt"
             if path.exists():
-                artifact = wandb.Artifact(f"ppo-actor-{self.run.run.id}", type="model")
+                artifact = wandb.Artifact(
+                    f"ppo-checkpoint-{self.run.run.id}", type="model"
+                )
                 artifact.add_file(str(path))
                 self.run.run.log_artifact(artifact, aliases=[alias])
 
