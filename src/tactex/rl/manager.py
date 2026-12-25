@@ -1,9 +1,7 @@
 import time
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any, Literal
 
-import numpy as np
 import torch
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
@@ -12,7 +10,6 @@ from stable_baselines3.common.vec_env import VecEnv, VecMonitor
 from torch.utils.data import ConcatDataset
 from tqdm import tqdm
 
-import wandb
 from tactex.configs.data import DataConfig as BaseDataConfig
 from tactex.data.datasets import build_dataset
 from tactex.manager import ModuleManager
@@ -264,7 +261,6 @@ class TrainManager(BaseTrainManager[TrainConfig]):
                 save_dir=run_dir,
                 every_n_steps=cfg.ckpt_every,
                 run=run,
-                save_checkpoint=self._save_custom_checkpoint,
             )
         )
         if run is not None:
@@ -273,7 +269,6 @@ class TrainManager(BaseTrainManager[TrainConfig]):
                     eval_env=eval_env,
                     run=run,
                     every_n_steps=cfg.video_every,
-                    log_video=self._log_custom_video,
                 )
             )
         return callbacks
@@ -416,26 +411,6 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         )
         return algorithm
 
-    @staticmethod
-    def _save_custom_checkpoint(trainer: PPOTrainer, path: Path) -> None:
-        """Save the custom PPO training state to a checkpoint atomically. Use a temporary
-        file to avoid leaving a corrupted checkpoint if the process is interrupted.
-
-        Args:
-            trainer: Trainer whose state is saved.
-            path: Destination checkpoint path.
-
-        Returns:
-            None.
-        """
-        with NamedTemporaryFile(dir=path.parent, delete=False) as file:
-            temporary = Path(file.name)
-        try:
-            torch.save(trainer.state_dict(), temporary)
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
-
     def _train_custom(
         self,
         cfg: TrainConfig,
@@ -474,41 +449,3 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             return trainer
         finally:
             logger.close()
-
-    @staticmethod
-    @torch.inference_mode()
-    def _log_custom_video(
-        trainer: PPOTrainer, eval_env: TactexEnv, run: WandBRun
-    ) -> None:
-        """Render an evaluation video using deterministic policy actions
-        and log it to W&B.
-
-        Args:
-            trainer: Trainer providing the actor and evaluation environment.
-            run: W&B run that receives the video.
-
-        Returns:
-            None.
-        """
-        env = eval_env
-        was_training = trainer.actor.training
-        trainer.actor.eval()
-        frames = []
-        try:
-            obs, _ = env.reset(indices=np.zeros(env.num_envs, dtype=int))
-            for _ in range(env.max_rays):
-                inputs = trainer.actor.prepare(obs, trainer.device)
-                angles = (
-                    trainer.actor.predict_angles(inputs, deterministic=True)
-                    .cpu()
-                    .numpy()
-                )
-                obs, *_ = env.step(env.action_mapper.from_angles(angles))
-                frame = env.render()
-                if frame is not None:
-                    frames.append(frame)
-        finally:
-            trainer.actor.train(was_training)
-        if frames:
-            video = np.transpose(np.stack(frames), (0, 3, 1, 2))
-            run.run.log({"eval/rollout": wandb.Video(video, fps=4, format="gif")})

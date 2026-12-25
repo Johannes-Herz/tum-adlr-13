@@ -1,7 +1,8 @@
-from collections.abc import Callable
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
+import torch
 from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 
 import wandb
@@ -176,7 +177,6 @@ class PPOCheckpointer(PPOCallback):
         save_dir: Path,
         every_n_steps: int,
         run: WandBRun | None,
-        save_checkpoint: Callable[[PPOTrainer, Path], None],
     ) -> None:
         """
         Args:
@@ -184,7 +184,6 @@ class PPOCheckpointer(PPOCallback):
             every_n_steps: Interval in environment transitions. Zero disables
                 periodic saves.
             run: Optional W&B run for uploading checkpoint artifacts.
-            save_checkpoint: Function that saves a trainer state to a path.
 
         Returns:
             None.
@@ -192,7 +191,6 @@ class PPOCheckpointer(PPOCallback):
         self.save_dir = save_dir
         self.every_n_steps = every_n_steps
         self.run = run
-        self.save_checkpoint = save_checkpoint
 
     def on_training_start(self, trainer: PPOTrainer) -> None:
         """Start the checkpoint interval at the current transition count.
@@ -218,11 +216,11 @@ class PPOCheckpointer(PPOCallback):
         score = metrics.get("val/final_iou_mean")
         if score is not None and score > trainer.best_iou:
             trainer.best_iou = score
-            self.save_checkpoint(trainer, self.save_dir / "best.pt")
+            self._save_checkpoint(trainer, self.save_dir / "best.pt")
 
         steps = trainer.agent.step * trainer.num_envs
         if self.every_n_steps and steps - self.last_checkpoint >= self.every_n_steps:
-            self.save_checkpoint(trainer, self.save_dir / "latest.pt")
+            self._save_checkpoint(trainer, self.save_dir / "latest.pt")
             self.last_checkpoint = steps
 
     def on_training_end(self, trainer: PPOTrainer) -> None:
@@ -234,7 +232,7 @@ class PPOCheckpointer(PPOCallback):
         Returns:
             None.
         """
-        self.save_checkpoint(trainer, self.save_dir / "latest.pt")
+        self._save_checkpoint(trainer, self.save_dir / "latest.pt")
         if self.run is None:
             return
         for alias in ("best", "latest"):
@@ -243,6 +241,26 @@ class PPOCheckpointer(PPOCallback):
                 artifact = wandb.Artifact(f"ppo-actor-{self.run.run.id}", type="model")
                 artifact.add_file(str(path))
                 self.run.run.log_artifact(artifact, aliases=[alias])
+
+    @staticmethod
+    def _save_checkpoint(trainer: PPOTrainer, path: Path) -> None:
+        """Save the custom PPO training state to a checkpoint atomically. Use a temporary
+        file to avoid leaving a corrupted checkpoint if the process is interrupted.
+
+        Args:
+            trainer: Trainer whose state is saved.
+            path: Destination checkpoint path.
+
+        Returns:
+            None.
+        """
+        with NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            temporary = Path(file.name)
+        try:
+            torch.save(trainer.state_dict(), temporary)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 class PPOWandBVideoCallback(PPOCallback):
@@ -253,21 +271,18 @@ class PPOWandBVideoCallback(PPOCallback):
         eval_env: TactexEnv,
         run: WandBRun,
         every_n_steps: int,
-        log_video: Callable[[PPOTrainer, TactexEnv, WandBRun], None],
     ) -> None:
         """
         Args:
             eval_env: Evaluation environment.
             run: W&B run that receives the video.
             every_n_steps: Video interval in environment transitions.
-            log_video: Function that logs a trainer's evaluation rollout.
 
         Returns:
             None.
         """
         self.run = run
         self.every_n_steps = every_n_steps
-        self.log_video = log_video
         self.eval_env = eval_env
 
     def on_training_start(self, trainer: PPOTrainer) -> None:
@@ -293,5 +308,38 @@ class PPOWandBVideoCallback(PPOCallback):
         """
         steps = trainer.agent.step * trainer.num_envs
         if steps - self.last_video >= self.every_n_steps:
-            self.log_video(trainer, self.eval_env, self.run)
+            self._log_video(trainer)
             self.last_video = steps
+
+    @torch.inference_mode()
+    def _log_video(self, trainer: PPOTrainer) -> None:
+        """Log an evaluation video using deterministic policy actions.
+
+        Args:
+            trainer: Trainer providing the actor and device.
+
+        Returns:
+            None.
+        """
+        env = self.eval_env
+        was_training = trainer.actor.training
+        trainer.actor.eval()
+        frames = []
+        try:
+            obs, _ = env.reset(indices=np.zeros(env.num_envs, dtype=int))
+            for _ in range(env.max_rays):
+                inputs = trainer.actor.prepare(obs, trainer.device)
+                angles = (
+                    trainer.actor.predict_angles(inputs, deterministic=True)
+                    .cpu()
+                    .numpy()
+                )
+                obs, *_ = env.step(env.action_mapper.from_angles(angles))
+                frame = env.render()
+                if frame is not None:
+                    frames.append(frame)
+        finally:
+            trainer.actor.train(was_training)
+        if frames:
+            video = np.transpose(np.stack(frames), (0, 3, 1, 2))
+            self.run.run.log({"eval/rollout": wandb.Video(video, fps=4, format="gif")})
