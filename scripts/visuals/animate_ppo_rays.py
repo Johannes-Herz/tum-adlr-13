@@ -8,7 +8,7 @@ from matplotlib.patches import Circle
 from PIL import Image
 from ppo_episode import load_episode
 
-from tactex.rl.utils import grid_iou
+from tactex.rl.custom_ppo.utils import grid_iou
 from tactex.sensing.raycasting import rays_from_angles
 
 INK = "#101b30"
