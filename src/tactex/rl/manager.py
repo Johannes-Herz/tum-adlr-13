@@ -224,6 +224,17 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         run_dir: Path,
         run: WandBRun | None,
     ) -> list:
+        """Select callbacks for the configured training backend.
+
+        Args:
+            cfg: Training configuration.
+            eval_env: Evaluation environment.
+            run_dir: Directory for run outputs.
+            run: Optional active W&B run.
+
+        Returns:
+            List of configured SB3 or Custom PPO callbacks.
+        """
         if cfg.is_sb3:
             return self._get_sb3_callbacks(cfg, eval_env, run_dir, run)
         return []
@@ -234,6 +245,17 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         run_dir: Path,
         run: WandBRun | None,
     ) -> list[PPOCallback]:
+        """Build the Custom PPO callbacks in execution order.
+
+        Args:
+            cfg: Training configuration.
+            run_dir: Directory for checkpoint files.
+            run: Optional W&B run for videos and checkpoint artifacts.
+
+        Returns:
+            A list containing the evaluation (if enabled), checkpointer, and
+            W&B video (if a W&B run is active) callbacks.
+        """
         callbacks: list[PPOCallback] = []
         if cfg.algorithm.val_every:
             callbacks.append(PPOEvalCallback(cfg.algorithm.val_every))
@@ -396,6 +418,16 @@ class TrainManager(BaseTrainManager[TrainConfig]):
 
     @staticmethod
     def _save_custom_checkpoint(trainer: PPOTrainer, path: Path) -> None:
+        """Save the custom PPO training state to a checkpoint atomically. Use a temporary
+        file to avoid leaving a corrupted checkpoint if the process is interrupted.
+
+        Args:
+            trainer: Trainer whose state is saved.
+            path: Destination checkpoint path.
+
+        Returns:
+            None.
+        """
         with NamedTemporaryFile(dir=path.parent, delete=False) as file:
             temporary = Path(file.name)
         try:
@@ -461,6 +493,16 @@ class TrainManager(BaseTrainManager[TrainConfig]):
     @staticmethod
     @torch.inference_mode()
     def _log_custom_video(trainer: PPOTrainer, run: WandBRun) -> None:
+        """Render an evaluation video using deterministic policy actions
+        and log it to W&B.
+
+        Args:
+            trainer: Trainer providing the actor and evaluation environment.
+            run: W&B run that receives the video.
+
+        Returns:
+            None.
+        """
         env = trainer.eval_env
         was_training = trainer.actor.training
         trainer.actor.eval()

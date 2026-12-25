@@ -101,23 +101,63 @@ class SB3WandBVideoCallback(BaseCallback):
 
 
 class PPOCallback:
-    """Run callbacks in list order with a shared metrics dict per rollout."""
+    """Provide optional hooks for Custom PPO training."""
 
     def on_training_start(self, trainer: PPOTrainer) -> None:
-        pass
+        """Run before the first rollout, after any checkpoint is loaded.
+
+        Args:
+            trainer: Trainer with its initial or restored state.
+
+        Returns:
+            None.
+        """
 
     def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
-        pass
+        """Run after the rollout and its learning phase.
+
+        Args:
+            trainer: Trainer after the update.
+            metrics: Current rollout metrics shared by the callbacks.
+
+        Returns:
+            None.
+        """
 
     def on_training_end(self, trainer: PPOTrainer) -> None:
-        pass
+        """Run after training completes.
+
+        Args:
+            trainer: Trainer with its final state.
+
+        Returns:
+            None.
+        """
 
 
 class PPOEvalCallback(PPOCallback):
+    """Add validation metrics to the rollout metrics at scheduled intervals."""
+
     def __init__(self, every_n_rollouts: int) -> None:
+        """
+        Args:
+            every_n_rollouts: Positive number of rollouts between validations.
+
+        Returns:
+            None.
+        """
         self.every_n_rollouts = every_n_rollouts
 
     def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
+        """Validate when the interval is due or the final rollout completes.
+
+        Args:
+            trainer: Trainer used to run validation.
+            metrics: Rollout metrics to update in place.
+
+        Returns:
+            None.
+        """
         rollout = trainer.completed_rollouts
         if (
             rollout % self.every_n_rollouts == 0
@@ -136,15 +176,43 @@ class PPOCheckpointer(PPOCallback):
         run: WandBRun | None,
         save_checkpoint: Callable[[PPOTrainer, Path], None],
     ) -> None:
+        """
+        Args:
+            save_dir: Directory for checkpoint files.
+            every_n_steps: Interval in environment transitions. Zero disables
+                periodic saves.
+            run: Optional W&B run for uploading checkpoint artifacts.
+            save_checkpoint: Function that saves a trainer state to a path.
+
+        Returns:
+            None.
+        """
         self.save_dir = save_dir
         self.every_n_steps = every_n_steps
         self.run = run
         self.save_checkpoint = save_checkpoint
 
     def on_training_start(self, trainer: PPOTrainer) -> None:
+        """Start the checkpoint interval at the current transition count.
+
+        Args:
+            trainer: Trainer providing the initial or restored step counter.
+
+        Returns:
+            None.
+        """
         self.last_checkpoint = trainer.agent.step * trainer.num_envs
 
     def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
+        """Save the best checkpoint (highest final validation IoU) and the latest when due.
+
+        Args:
+            trainer: Trainer whose state is saved.
+            metrics: Rollout metrics with validation IoU when available.
+
+        Returns:
+            None.
+        """
         score = metrics.get("val/final_iou_mean")
         if score is not None and score > trainer.best_iou:
             trainer.best_iou = score
@@ -156,6 +224,14 @@ class PPOCheckpointer(PPOCallback):
             self.last_checkpoint = steps
 
     def on_training_end(self, trainer: PPOTrainer) -> None:
+        """Save the final checkpoint and upload available artifacts to W&B.
+
+        Args:
+            trainer: Trainer whose final state is saved.
+
+        Returns:
+            None.
+        """
         self.save_checkpoint(trainer, self.save_dir / "latest.pt")
         if self.run is None:
             return
@@ -168,20 +244,48 @@ class PPOCheckpointer(PPOCallback):
 
 
 class PPOWandBVideoCallback(PPOCallback):
+    """Log evaluation videos to W&B at scheduled rollout boundaries."""
+
     def __init__(
         self,
         run: WandBRun,
         every_n_steps: int,
         log_video: Callable[[PPOTrainer, WandBRun], None],
     ) -> None:
+        """
+        Args:
+            run: W&B run that receives the video.
+            every_n_steps: Video interval in environment transitions.
+            log_video: Function that logs a trainer's evaluation rollout.
+
+        Returns:
+            None.
+        """
         self.run = run
         self.every_n_steps = every_n_steps
         self.log_video = log_video
 
     def on_training_start(self, trainer: PPOTrainer) -> None:
+        """Start the video interval at the current transition count.
+
+        Args:
+            trainer: Trainer providing the initial or restored step counter.
+
+        Returns:
+            None.
+        """
         self.last_video = trainer.agent.step * trainer.num_envs
 
     def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
+        """Log an evaluation video when the transition interval is reached.
+
+        Args:
+            trainer: Trainer used to produce the evaluation rollout.
+            metrics: Shared rollout metrics supplied by the hook interface.
+
+        Returns:
+            None.
+        """
         steps = trainer.agent.step * trainer.num_envs
         if steps - self.last_video >= self.every_n_steps:
             self.log_video(trainer, self.run)
