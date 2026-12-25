@@ -7,9 +7,9 @@ from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 
 import wandb
 from tactex.reconstruction.callbacks import Checkpointer
+from tactex.rl.custom_ppo.trainer import PPOTrainer
 from tactex.rl.env import TactexEnv
 from tactex.rl.metrics import EVAL_VIDEO_KEY, PPOMetric
-from tactex.rl.trainer import PPOTrainer
 from tactex.training.wandb import WandBRun
 
 

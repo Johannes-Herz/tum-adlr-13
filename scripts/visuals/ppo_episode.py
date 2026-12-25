@@ -7,6 +7,8 @@ import numpy as np
 import torch
 
 from tactex.rl.config import TrainConfig
+from tactex.rl.custom_ppo.networks import ActorNetwork
+from tactex.rl.custom_ppo.utils import actor_checkpoint
 from tactex.rl.env import TactexEnv
 from tactex.rl.manager import (
     ActionManager,
@@ -14,9 +16,7 @@ from tactex.rl.manager import (
     ReconstructorManager,
     RewardManager,
 )
-from tactex.rl.networks import ActorNetwork
 from tactex.rl.observation import ObservationMapper
-from tactex.rl.utils import actor_checkpoint
 from tactex.settings import get_settings
 
 
@@ -80,9 +80,7 @@ def load_episode(description):
         actor = ActorNetwork(
             env.single_observation_space, cfg.ppo.actor_observation_keys
         )
-        actor.load_checkpoint(
-            torch.load(path, map_location="cpu", weights_only=True)
-        )
+        actor.load_checkpoint(torch.load(path, map_location="cpu", weights_only=True))
         torch.manual_seed(seed)
         snapshots = rollout(env, actor.to(device).eval(), device, index)
         return env.state, snapshots, index, seed, path.parent, args.output

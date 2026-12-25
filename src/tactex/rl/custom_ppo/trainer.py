@@ -11,8 +11,15 @@ from tactex.paths import category_dir, res_dir, versioned_dir
 from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.metrics import build_metrics
 from tactex.reconstruction.unet import UNet
-from tactex.rl.buffer import RolloutMinibatch
 from tactex.rl.config import CustomPPOConfig
+from tactex.rl.custom_ppo.buffer import RolloutMinibatch
+from tactex.rl.custom_ppo.ppo import PPOAgent
+from tactex.rl.custom_ppo.ppo_objectives import (
+    calc_clipped_surrogated_objective,
+    calc_value_func_loss,
+    calc_von_mises_entropy,
+)
+from tactex.rl.custom_ppo.utils import grid_iou
 from tactex.rl.env import TactexEnv
 from tactex.rl.metrics import (
     RECONSTRUCTION_METRICS,
@@ -20,13 +27,6 @@ from tactex.rl.metrics import (
     VAL_IOU_BY_RAY_COUNT,
     PPOMetric,
 )
-from tactex.rl.ppo import PPOAgent
-from tactex.rl.ppo_objectives import (
-    calc_clipped_surrogated_objective,
-    calc_value_func_loss,
-    calc_von_mises_entropy,
-)
-from tactex.rl.utils import grid_iou
 from tactex.settings import VAL_SEED
 
 

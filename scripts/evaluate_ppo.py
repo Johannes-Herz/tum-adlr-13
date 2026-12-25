@@ -7,10 +7,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from tactex.rl.environment import GridEnv
-from tactex.rl.networks import ActorNetwork
-from tactex.rl.ppo_dataclass import PPOArgs
-from tactex.rl.trainer import (
+from tactex.rl.custom_ppo.environment import GridEnv
+from tactex.rl.custom_ppo.networks import ActorNetwork
+from tactex.rl.custom_ppo.ppo_dataclass import PPOArgs
+from tactex.rl.custom_ppo.trainer import (
     iter_grid_split,
     load_unet_checkpoint,
     make_reconstruction_callback,

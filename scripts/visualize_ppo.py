@@ -10,12 +10,12 @@ from matplotlib.figure import Figure
 
 from tactex.data.split import load_grid_metadata
 from tactex.rl.config import DatasetConfig, TrainConfig
+from tactex.rl.custom_ppo.networks import ActorNetwork
+from tactex.rl.custom_ppo.trainer import iter_grid_split
+from tactex.rl.custom_ppo.utils import actor_checkpoint
 from tactex.rl.env import TactexEnv
 from tactex.rl.manager import ActionManager, ReconstructorManager, RewardManager
-from tactex.rl.networks import ActorNetwork
 from tactex.rl.observation import ObservationMapper
-from tactex.rl.trainer import iter_grid_split
-from tactex.rl.utils import actor_checkpoint
 from tactex.settings import get_settings
 from tactex.visualization.policies import plot_reconstruction_row, ray_legend
 
@@ -131,7 +131,9 @@ def main() -> None:
     else:
         run_name = args.run_name or cfg.visualization_run_name
         if not run_name:
-            parser.error("Set visualization_run_name in the config or pass --run-name or --actor-path.")
+            parser.error(
+                "Set visualization_run_name in the config or pass --run-name or --actor-path."
+            )
         actor_path = actor_checkpoint(root / "ppo_custom" / run_name)
     model = cfg.reconstructor.model
     if args.unet_path:

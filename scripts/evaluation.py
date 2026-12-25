@@ -15,6 +15,8 @@ from tactex.data.split import load_grid_metadata
 from tactex.reconstruction.data import OccupancyGridDataset
 from tactex.rl.actions import Action
 from tactex.rl.config import PolicyConfig, TrainConfig
+from tactex.rl.custom_ppo.networks import ActorNetwork
+from tactex.rl.custom_ppo.utils import actor_checkpoint, grid_iou
 from tactex.rl.env import TactexEnv
 from tactex.rl.manager import (
     ActionManager,
@@ -24,10 +26,8 @@ from tactex.rl.manager import (
     ReconstructorManager,
     RewardManager,
 )
-from tactex.rl.networks import ActorNetwork
 from tactex.rl.observation import Observation, ObservationMapper
 from tactex.rl.policy import TactexPolicy
-from tactex.rl.utils import actor_checkpoint, grid_iou
 from tactex.settings import get_settings
 from tactex.visualization.policies import (
     PolicyResult,

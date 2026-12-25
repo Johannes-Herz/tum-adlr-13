@@ -5,11 +5,11 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
+from tactex.rl.custom_ppo.buffer import RolloutBuffer, RolloutMinibatch
+from tactex.rl.custom_ppo.networks import ActorNetwork, CriticNetwork, PolicyInput
+from tactex.rl.custom_ppo.utils import grid_iou
 from tactex.rl.env import TactexEnv
-from tactex.rl.networks import ActorNetwork, CriticNetwork, PolicyInput
 from tactex.rl.observation import Observation
-from tactex.rl.utils import grid_iou
 
 
 class PPOAgent:

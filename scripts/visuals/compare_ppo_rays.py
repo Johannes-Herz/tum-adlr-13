@@ -10,9 +10,9 @@ from ppo_episode import build_validation_env, rollout
 from visualize_ppo_rays import INK, draw_row
 
 from tactex.rl.config import TrainConfig
+from tactex.rl.custom_ppo.networks import ActorNetwork
+from tactex.rl.custom_ppo.utils import actor_checkpoint
 from tactex.rl.manager import DatasetManager
-from tactex.rl.networks import ActorNetwork
-from tactex.rl.utils import actor_checkpoint
 from tactex.settings import get_settings
 
 RUN_PREFIX = "custom_ppo_ppo_['03797390', '04225987']_res64_20261214_"

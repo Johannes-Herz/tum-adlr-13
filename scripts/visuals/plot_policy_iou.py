@@ -10,7 +10,8 @@ from ppo_episode import build_validation_env
 
 from tactex.data.split import get_dataset_path, load_split_indices
 from tactex.rl.config import TrainConfig
-from tactex.rl.networks import ActorNetwork
+from tactex.rl.custom_ppo.networks import ActorNetwork
+from tactex.rl.custom_ppo.utils import actor_checkpoint, grid_iou
 from tactex.rl.policy import (
     RandomPolicy,
     RandomRadialPolicy,
@@ -18,7 +19,6 @@ from tactex.rl.policy import (
     UniformRadialPolicy,
     VanDerCorputRadialPolicy,
 )
-from tactex.rl.utils import actor_checkpoint, grid_iou
 from tactex.settings import get_settings
 
 COLORS = {

@@ -4,8 +4,8 @@ import torch
 from jaxtyping import Bool, Float
 from torch import Tensor
 
-from tactex.rl.networks import PolicyInput
-from tactex.rl.utils import compute_advantages
+from tactex.rl.custom_ppo.networks import PolicyInput
+from tactex.rl.custom_ppo.utils import compute_advantages
 
 
 @dataclass

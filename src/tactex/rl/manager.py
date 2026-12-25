@@ -15,7 +15,6 @@ from tactex.data.datasets import build_dataset
 from tactex.manager import ModuleManager
 from tactex.reconstruction.manager import ModelManager
 from tactex.rl.actions import ActionMapper
-from tactex.rl.buffer import RolloutBuffer
 from tactex.rl.callbacks import (
     PPOCallback,
     PPOCheckpointer,
@@ -34,11 +33,14 @@ from tactex.rl.config import (
     TrainConfig,
     _RewardTermBase,
 )
+from tactex.rl.custom_ppo.buffer import RolloutBuffer
+from tactex.rl.custom_ppo.networks import ActorNetwork, CriticNetwork
+from tactex.rl.custom_ppo.ppo import PPOAgent
+from tactex.rl.custom_ppo.trainer import PPOTrainer
+from tactex.rl.custom_ppo.training import create_optimizer
 from tactex.rl.env import TactexEnv
 from tactex.rl.metrics import PPOMetric
-from tactex.rl.networks import ActorNetwork, CriticNetwork
 from tactex.rl.observation import ObservationMapper
-from tactex.rl.ppo import PPOAgent
 from tactex.rl.registry import (
     ACTION_MAPPERS,
     REWARD_FUNCTIONS,
@@ -47,8 +49,6 @@ from tactex.rl.registry import (
 )
 from tactex.rl.rewards import RewardFunction, WeightedSumRewardFunction
 from tactex.rl.sb3 import TactexSB3Wrapper
-from tactex.rl.trainer import PPOTrainer
-from tactex.rl.training import create_optimizer
 from tactex.settings import VAL_SEED, get_settings
 from tactex.training.manager import TrainManager as BaseTrainManager
 from tactex.training.wandb import WandBRun

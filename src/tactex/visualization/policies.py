@@ -7,7 +7,7 @@ from matplotlib.collections import LineCollection
 from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
 
-from tactex.rl.utils import grid_iou
+from tactex.rl.custom_ppo.utils import grid_iou
 from tactex.sensing.raycasting import rays_from_angles
 
 
@@ -76,7 +76,9 @@ def plot_angles(results: dict[str, PolicyResult]) -> Figure:
     return fig
 
 
-def plot_reconstruction_row(axes, target, snapshots, angles, contacts, *, cmap="viridis"):
+def plot_reconstruction_row(
+    axes, target, snapshots, angles, contacts, *, cmap="viridis"
+):
     """Show one grid over time, ending each ray at its first contact."""
     size = target.shape[-1]
     style = {
