@@ -1,7 +1,7 @@
 name: null
 seed: 42
 device: cuda
-ckpt_every: 200
+ckpt_every: 200   # Custom PPO: set ckpt_every <= steps per rollout (n_steps * num_envs) will checkpoint after each rollout
 ckpt_path: null
 video_every: 100
 
@@ -57,7 +57,6 @@ algorithm:
   gae_lambda: 0.95
 
   # Policy inputs and ray angles
-  radial_offset: false
   actor_observation_keys: [traversal_grids, predictions, uncertainties]
   critic_observation_keys: [traversal_grids, predictions, uncertainties]
 
