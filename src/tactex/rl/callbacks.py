@@ -8,6 +8,7 @@ from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 import wandb
 from tactex.reconstruction.callbacks import Checkpointer
 from tactex.rl.env import TactexEnv
+from tactex.rl.metrics import EVAL_VIDEO_KEY, PPOMetric
 from tactex.rl.trainer import PPOTrainer
 from tactex.training.wandb import WandBRun
 
@@ -96,7 +97,7 @@ class SB3WandBVideoCallback(BaseCallback):
         # (T, H, W, C) -> (T, C, H, W) uint8
         video: np.ndarray = np.transpose(np.stack(frames, axis=0), (0, 3, 1, 2))
         wandb.log(
-            {"eval/rollout": wandb.Video(video, fps=self.fps, format="gif")},
+            {EVAL_VIDEO_KEY: wandb.Video(video, fps=self.fps, format="gif")},
         )
         return True
 
@@ -114,7 +115,9 @@ class PPOCallback:
             None.
         """
 
-    def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
+    def on_rollout_end(
+        self, trainer: PPOTrainer, metrics: dict[PPOMetric, float]
+    ) -> None:
         """Run after the rollout and its learning phase.
 
         Args:
@@ -151,7 +154,9 @@ class PPOEvalCallback(PPOCallback):
         self.eval_env = eval_env
         self.every_n_rollouts = every_n_rollouts
 
-    def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
+    def on_rollout_end(
+        self, trainer: PPOTrainer, metrics: dict[PPOMetric, float]
+    ) -> None:
         """Validate when the interval is due or the final rollout completes.
 
         Args:
@@ -203,7 +208,9 @@ class PPOCheckpointer(PPOCallback):
         """
         self.last_checkpoint = trainer.agent.step * trainer.num_envs
 
-    def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
+    def on_rollout_end(
+        self, trainer: PPOTrainer, metrics: dict[PPOMetric, float]
+    ) -> None:
         """Save the best checkpoint (highest final validation IoU) and the latest when due.
 
         Args:
@@ -213,7 +220,7 @@ class PPOCheckpointer(PPOCallback):
         Returns:
             None.
         """
-        score = metrics.get("val/final_iou_mean")
+        score = metrics.get(PPOMetric.VAL_FINAL_IOU_MEAN)
         if score is not None and score > trainer.best_iou:
             trainer.best_iou = score
             self._save_checkpoint(trainer, self.save_dir / "best.pt")
@@ -296,7 +303,9 @@ class PPOWandBVideoCallback(PPOCallback):
         """
         self.last_video = trainer.agent.step * trainer.num_envs
 
-    def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
+    def on_rollout_end(
+        self, trainer: PPOTrainer, metrics: dict[PPOMetric, float]
+    ) -> None:
         """Log an evaluation video when the transition interval is reached.
 
         Args:
@@ -342,4 +351,4 @@ class PPOWandBVideoCallback(PPOCallback):
             trainer.actor.train(was_training)
         if frames:
             video = np.transpose(np.stack(frames), (0, 3, 1, 2))
-            self.run.run.log({"eval/rollout": wandb.Video(video, fps=4, format="gif")})
+            self.run.run.log({EVAL_VIDEO_KEY: wandb.Video(video, fps=4, format="gif")})

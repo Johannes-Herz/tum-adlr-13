@@ -14,6 +14,12 @@ from tactex.reconstruction.unet import UNet
 from tactex.rl.buffer import RolloutMinibatch
 from tactex.rl.config import CustomPPOConfig
 from tactex.rl.env import TactexEnv
+from tactex.rl.metrics import (
+    RECONSTRUCTION_METRICS,
+    ROLLOUT_IOU_BY_RAY_COUNT,
+    VAL_IOU_BY_RAY_COUNT,
+    PPOMetric,
+)
 from tactex.rl.ppo import PPOAgent
 from tactex.rl.ppo_objectives import (
     calc_clipped_surrogated_objective,
@@ -166,7 +172,9 @@ class PPOTrainer:
         self.completed_rollouts = 0
         self.best_iou = -float("inf")
         self.reconstruction_metrics = build_metrics(
-            loss_fn=loss_from_probabilities, threshold=0.5
+            loss_fn=loss_from_probabilities,
+            threshold=0.5,
+            metrics=list(RECONSTRUCTION_METRICS),
         ).to(self.device)
         self.episode_returns = np.zeros(self.num_envs, dtype=np.float64)
         self.episode_lengths = np.zeros(self.num_envs, dtype=np.int64)
@@ -174,7 +182,7 @@ class PPOTrainer:
         self.recent_lengths: deque[int] = deque(maxlen=100)
 
     @torch.no_grad()
-    def rollout_phase(self) -> dict[str, float]:
+    def rollout_phase(self) -> dict[PPOMetric, float]:
         """
         Rollout phase: Collects new experiences from the environment and stores them in the buffer.
         Returns:
@@ -183,7 +191,9 @@ class PPOTrainer:
         self.reconstruction_metrics.reset()
         step_ious: list[np.ndarray] = []
         final_ious: list[np.ndarray] = []
-        ious_by_ray_count: dict[int, list[np.ndarray]] = {5: [], 10: []}
+        ious_by_ray_count: dict[int, list[np.ndarray]] = {
+            count: [] for count in ROLLOUT_IOU_BY_RAY_COUNT
+        }
         contact_hits = 0
         for _ in range(self.num_steps_per_rollout):
             infos = self.agent.step_env()
@@ -209,28 +219,28 @@ class PPOTrainer:
             )
 
         metrics = {
-            "rollout/iou_mean": float(np.concatenate(step_ious).mean()),
-            "rollout/contact_hit_rate": contact_hits / self.batch_size,
+            PPOMetric.ROLLOUT_IOU_MEAN: float(np.concatenate(step_ious).mean()),
+            PPOMetric.ROLLOUT_CONTACT_HIT_RATE: contact_hits / self.batch_size,
         }
         for ray_count, ious in ious_by_ray_count.items():
             if ious:
-                metrics[f"rollout/iou_after_{ray_count}_rays"] = float(
+                metrics[ROLLOUT_IOU_BY_RAY_COUNT[ray_count]] = float(
                     np.concatenate(ious).mean()
                 )
         if final_ious:
             episode_ious = np.concatenate(final_ious)
-            metrics["rollout/final_iou_mean"] = float(episode_ious.mean())
-            metrics["rollout/final_iou_std"] = float(episode_ious.std())
+            metrics[PPOMetric.ROLLOUT_FINAL_IOU_MEAN] = float(episode_ious.mean())
+            metrics[PPOMetric.ROLLOUT_FINAL_IOU_STD] = float(episode_ious.std())
             metrics.update(
                 {
-                    f"train/{name}": value.item()
+                    RECONSTRUCTION_METRICS[name]: value.item()
                     for name, value in self.reconstruction_metrics.compute().items()
                 }
             )
         return metrics
 
     @torch.inference_mode()
-    def validation_phase(self, eval_env: TactexEnv) -> dict[str, float]:
+    def validation_phase(self, eval_env: TactexEnv) -> dict[PPOMetric, float]:
         """Evaluate the policy on the validation split.
 
         Args:
@@ -264,15 +274,15 @@ class PPOTrainer:
             self.actor.train(was_training)
         iou /= len(indices)
         metrics = {
-            "val/iou_mean": float(iou.mean()),
-            "val/final_iou_mean": float(iou[-1]),
+            PPOMetric.VAL_IOU_MEAN: float(iou.mean()),
+            PPOMetric.VAL_FINAL_IOU_MEAN: float(iou[-1]),
         }
-        for step in (5, 10):
+        for step, key in VAL_IOU_BY_RAY_COUNT.items():
             if step <= eval_env.max_rays:
-                metrics[f"val/iou_after_{step}_rays"] = float(iou[step - 1])
+                metrics[key] = float(iou[step - 1])
         return metrics
 
-    def collect_episode_metrics(self) -> dict[str, float]:
+    def collect_episode_metrics(self) -> dict[PPOMetric, float]:
         rewards = torch.stack(self.buffer.rewards).cpu().numpy()
         dones = torch.stack(self.buffer.dones).cpu().numpy()
 
@@ -289,14 +299,14 @@ class PPOTrainer:
             return {}
 
         return {
-            "rollout/episode_return_mean": float(np.mean(self.recent_returns)),
-            "rollout/episode_return_std": float(np.std(self.recent_returns)),
-            "rollout/ep_len_mean": float(np.mean(self.recent_lengths)),
+            PPOMetric.ROLLOUT_EPISODE_RETURN_MEAN: float(np.mean(self.recent_returns)),
+            PPOMetric.ROLLOUT_EPISODE_RETURN_STD: float(np.std(self.recent_returns)),
+            PPOMetric.ROLLOUT_EP_LEN_MEAN: float(np.mean(self.recent_lengths)),
         }
 
     def compute_ppo_objectives(
         self, minibatch: RolloutMinibatch
-    ) -> tuple[Tensor, dict[str, Tensor]]:
+    ) -> tuple[Tensor, dict[PPOMetric, Tensor]]:
         angle_distribution = self.agent.actor(minibatch.observations)
         values = self.agent.critic(minibatch.observations)
         log_ratio = angle_distribution.log_prob(minibatch.actions) - minibatch.log_probs
@@ -326,18 +336,18 @@ class PPOTrainer:
             clip_fraction = ((ratio - 1).abs() > clip_eps).float().mean()
 
         return total_objective, {
-            "train/actor_loss": -clipped_surrogate_objective.detach(),
-            "train/critic_loss": critic_loss.detach(),
-            "train/entropy": entropy.detach(),
-            "train/approx_kl": approx_kl,
-            "train/clip_fraction": clip_fraction,
-            "train/total_objective": total_objective.detach(),
-            "train/value_func_loss": value_func_loss.detach(),
-            "train/entropy_bonus": entropy_bonus.detach(),
-            "train/advantage_mean": minibatch.advantages.mean().detach(),
+            PPOMetric.TRAIN_ACTOR_LOSS: -clipped_surrogate_objective.detach(),
+            PPOMetric.TRAIN_CRITIC_LOSS: critic_loss.detach(),
+            PPOMetric.TRAIN_ENTROPY: entropy.detach(),
+            PPOMetric.TRAIN_APPROX_KL: approx_kl,
+            PPOMetric.TRAIN_CLIP_FRACTION: clip_fraction,
+            PPOMetric.TRAIN_TOTAL_OBJECTIVE: total_objective.detach(),
+            PPOMetric.TRAIN_VALUE_FUNC_LOSS: value_func_loss.detach(),
+            PPOMetric.TRAIN_ENTROPY_BONUS: entropy_bonus.detach(),
+            PPOMetric.TRAIN_ADVANTAGE_MEAN: minibatch.advantages.mean().detach(),
         }
 
-    def learning_phase(self) -> dict[str, float]:
+    def learning_phase(self) -> dict[PPOMetric, float]:
         """
         Learning phase: Updates the policy and value networks using the experiences stored in the buffer.
             - Generates minibatches from buffer
@@ -370,7 +380,7 @@ class PPOTrainer:
         for name in minibatch_metrics[0]:
             batches = (
                 last_epoch_metrics
-                if name in ("train/approx_kl", "train/clip_fraction")
+                if name in (PPOMetric.TRAIN_APPROX_KL, PPOMetric.TRAIN_CLIP_FRACTION)
                 else minibatch_metrics
             )
             metrics[name] = (
@@ -383,18 +393,20 @@ class PPOTrainer:
         advantages = torch.cat([batch.advantages for batch in first_epoch])
         return_variance = returns.var(correction=0).item()
         if return_variance > 0:
-            metrics["train/explained_variance"] = (
+            metrics[PPOMetric.TRAIN_EXPLAINED_VARIANCE] = (
                 1.0 - advantages.var(correction=0).item() / return_variance
             )
         return metrics
 
-    def train_rollout(self) -> dict[str, float]:
+    def train_rollout(self) -> dict[PPOMetric, float]:
         """Collect one rollout and update the policy, returning metrics to the manager."""
         metrics = self.rollout_phase()
         metrics.update(self.collect_episode_metrics())
-        metrics["rollout/reward_mean"] = torch.stack(self.buffer.rewards).mean().item()
-        metrics["train/learning_rate"] = self.optimizer.param_groups[0]["lr"]
-        metrics["train/clip_range"] = self.config.clip_eps
+        metrics[PPOMetric.ROLLOUT_REWARD_MEAN] = (
+            torch.stack(self.buffer.rewards).mean().item()
+        )
+        metrics[PPOMetric.TRAIN_LEARNING_RATE] = self.optimizer.param_groups[0]["lr"]
+        metrics[PPOMetric.TRAIN_CLIP_RANGE] = self.config.clip_eps
         metrics.update(self.learning_phase())
         self.completed_rollouts += 1
         return metrics

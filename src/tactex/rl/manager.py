@@ -35,6 +35,7 @@ from tactex.rl.config import (
     _RewardTermBase,
 )
 from tactex.rl.env import TactexEnv
+from tactex.rl.metrics import PPOMetric
 from tactex.rl.networks import ActorNetwork, CriticNetwork
 from tactex.rl.observation import ObservationMapper
 from tactex.rl.ppo import PPOAgent
@@ -437,7 +438,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
                 steps = trainer.agent.step * trainer.num_envs
                 for callback in callbacks:
                     callback.on_rollout_end(trainer, metrics)
-                metrics["env_steps/s"] = (steps - start_step) / (
+                metrics[PPOMetric.ENV_STEPS_PER_SECOND] = (steps - start_step) / (
                     time.perf_counter() - start_time
                 )
                 for name, value in metrics.items():
