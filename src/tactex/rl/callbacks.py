@@ -1,11 +1,14 @@
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
-import wandb
 from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 
+import wandb
 from tactex.reconstruction.callbacks import Checkpointer
 from tactex.rl.env import TactexEnv
+from tactex.rl.trainer import PPOTrainer
+from tactex.training.wandb import WandBRun
 
 
 class SB3Checkpointer(BaseCallback):
@@ -95,3 +98,91 @@ class SB3WandBVideoCallback(BaseCallback):
             {"eval/rollout": wandb.Video(video, fps=self.fps, format="gif")},
         )
         return True
+
+
+class PPOCallback:
+    """Run callbacks in list order with a shared metrics dict per rollout."""
+
+    def on_training_start(self, trainer: PPOTrainer) -> None:
+        pass
+
+    def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
+        pass
+
+    def on_training_end(self, trainer: PPOTrainer) -> None:
+        pass
+
+
+class PPOEvalCallback(PPOCallback):
+    def __init__(self, every_n_rollouts: int) -> None:
+        self.every_n_rollouts = every_n_rollouts
+
+    def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
+        rollout = trainer.completed_rollouts
+        if (
+            rollout % self.every_n_rollouts == 0
+            or rollout == trainer.config.num_rollouts
+        ):
+            metrics.update(trainer.validation_phase())
+
+
+class PPOCheckpointer(PPOCallback):
+    """Run after PPOEvalCallback to use the current rollout's validation IoU."""
+
+    def __init__(
+        self,
+        save_dir: Path,
+        every_n_steps: int,
+        run: WandBRun | None,
+        save_checkpoint: Callable[[PPOTrainer, Path], None],
+    ) -> None:
+        self.save_dir = save_dir
+        self.every_n_steps = every_n_steps
+        self.run = run
+        self.save_checkpoint = save_checkpoint
+
+    def on_training_start(self, trainer: PPOTrainer) -> None:
+        self.last_checkpoint = trainer.agent.step * trainer.num_envs
+
+    def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
+        score = metrics.get("val/final_iou_mean")
+        if score is not None and score > trainer.best_iou:
+            trainer.best_iou = score
+            self.save_checkpoint(trainer, self.save_dir / "best.pt")
+
+        steps = trainer.agent.step * trainer.num_envs
+        if self.every_n_steps and steps - self.last_checkpoint >= self.every_n_steps:
+            self.save_checkpoint(trainer, self.save_dir / "latest.pt")
+            self.last_checkpoint = steps
+
+    def on_training_end(self, trainer: PPOTrainer) -> None:
+        self.save_checkpoint(trainer, self.save_dir / "latest.pt")
+        if self.run is None:
+            return
+        for alias in ("best", "latest"):
+            path = self.save_dir / f"{alias}.pt"
+            if path.exists():
+                artifact = wandb.Artifact(f"ppo-actor-{self.run.run.id}", type="model")
+                artifact.add_file(str(path))
+                self.run.run.log_artifact(artifact, aliases=[alias])
+
+
+class PPOWandBVideoCallback(PPOCallback):
+    def __init__(
+        self,
+        run: WandBRun,
+        every_n_steps: int,
+        log_video: Callable[[PPOTrainer, WandBRun], None],
+    ) -> None:
+        self.run = run
+        self.every_n_steps = every_n_steps
+        self.log_video = log_video
+
+    def on_training_start(self, trainer: PPOTrainer) -> None:
+        self.last_video = trainer.agent.step * trainer.num_envs
+
+    def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
+        steps = trainer.agent.step * trainer.num_envs
+        if steps - self.last_video >= self.every_n_steps:
+            self.log_video(trainer, self.run)
+            self.last_video = steps

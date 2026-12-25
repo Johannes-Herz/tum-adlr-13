@@ -19,7 +19,14 @@ from tactex.manager import ModuleManager
 from tactex.reconstruction.manager import ModelManager
 from tactex.rl.actions import ActionMapper
 from tactex.rl.buffer import RolloutBuffer
-from tactex.rl.callbacks import SB3Checkpointer, SB3WandBVideoCallback
+from tactex.rl.callbacks import (
+    PPOCallback,
+    PPOCheckpointer,
+    PPOEvalCallback,
+    PPOWandBVideoCallback,
+    SB3Checkpointer,
+    SB3WandBVideoCallback,
+)
 from tactex.rl.config import (
     ActionConfig,
     AlgorithmConfig,
@@ -220,6 +227,33 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         if cfg.is_sb3:
             return self._get_sb3_callbacks(cfg, eval_env, run_dir, run)
         return []
+
+    def _get_custom_callbacks(
+        self,
+        cfg: TrainConfig,
+        run_dir: Path,
+        run: WandBRun | None,
+    ) -> list[PPOCallback]:
+        callbacks: list[PPOCallback] = []
+        if cfg.algorithm.val_every:
+            callbacks.append(PPOEvalCallback(cfg.algorithm.val_every))
+        callbacks.append(
+            PPOCheckpointer(
+                save_dir=run_dir,
+                every_n_steps=cfg.ckpt_every,
+                run=run,
+                save_checkpoint=self._save_custom_checkpoint,
+            )
+        )
+        if run is not None:
+            callbacks.append(
+                PPOWandBVideoCallback(
+                    run=run,
+                    every_n_steps=cfg.video_every,
+                    log_video=self._log_custom_video,
+                )
+            )
+        return callbacks
 
     def _get_sb3_callbacks(
         self,
