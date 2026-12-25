@@ -138,14 +138,16 @@ class PPOCallback:
 class PPOEvalCallback(PPOCallback):
     """Add validation metrics to the rollout metrics at scheduled intervals."""
 
-    def __init__(self, every_n_rollouts: int) -> None:
+    def __init__(self, eval_env: TactexEnv, every_n_rollouts: int) -> None:
         """
         Args:
+            eval_env: Evaluation environment.
             every_n_rollouts: Positive number of rollouts between validations.
 
         Returns:
             None.
         """
+        self.eval_env = eval_env
         self.every_n_rollouts = every_n_rollouts
 
     def on_rollout_end(self, trainer: PPOTrainer, metrics: dict[str, float]) -> None:
@@ -163,7 +165,7 @@ class PPOEvalCallback(PPOCallback):
             rollout % self.every_n_rollouts == 0
             or rollout == trainer.config.num_rollouts
         ):
-            metrics.update(trainer.validation_phase())
+            metrics.update(trainer.validation_phase(self.eval_env))
 
 
 class PPOCheckpointer(PPOCallback):
@@ -248,12 +250,14 @@ class PPOWandBVideoCallback(PPOCallback):
 
     def __init__(
         self,
+        eval_env: TactexEnv,
         run: WandBRun,
         every_n_steps: int,
-        log_video: Callable[[PPOTrainer, WandBRun], None],
+        log_video: Callable[[PPOTrainer, TactexEnv, WandBRun], None],
     ) -> None:
         """
         Args:
+            eval_env: Evaluation environment.
             run: W&B run that receives the video.
             every_n_steps: Video interval in environment transitions.
             log_video: Function that logs a trainer's evaluation rollout.
@@ -264,6 +268,7 @@ class PPOWandBVideoCallback(PPOCallback):
         self.run = run
         self.every_n_steps = every_n_steps
         self.log_video = log_video
+        self.eval_env = eval_env
 
     def on_training_start(self, trainer: PPOTrainer) -> None:
         """Start the video interval at the current transition count.
@@ -288,5 +293,5 @@ class PPOWandBVideoCallback(PPOCallback):
         """
         steps = trainer.agent.step * trainer.num_envs
         if steps - self.last_video >= self.every_n_steps:
-            self.log_video(trainer, self.run)
+            self.log_video(trainer, self.eval_env, self.run)
             self.last_video = steps

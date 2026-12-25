@@ -123,10 +123,9 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
         env: TactexEnv | VecEnv,
         device: torch.device,
         seed: int,
-        eval_env: TactexEnv | VecEnv,
     ) -> BaseAlgorithm | PPOTrainer:
         if isinstance(self.config, CustomPPOConfig):
-            return self._build_custom_ppo(env, eval_env, device, seed)
+            return self._build_custom_ppo(env, device, seed)
 
         cls: type[BaseAlgorithm] = SB3_ALGORITHMS[self.config.type]
         if self.config.ckpt_path is not None:
@@ -168,7 +167,6 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
     def _build_custom_ppo(
         self,
         env: TactexEnv,
-        eval_env: TactexEnv,
         device: torch.device,
         seed: int,
     ) -> PPOTrainer:
@@ -193,7 +191,7 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
             rng=torch.Generator(device=device).manual_seed(seed),
         )
         agent = PPOAgent(actor, critic, buffer, env, device=device)
-        trainer = PPOTrainer(cfg, agent, optimizer, scheduler, eval_env)
+        trainer = PPOTrainer(cfg, agent, optimizer, scheduler)
         if cfg.ckpt_path is not None:
             path = cfg.ckpt_path
             if not path.is_absolute():
@@ -237,11 +235,12 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         """
         if cfg.is_sb3:
             return self._get_sb3_callbacks(cfg, eval_env, run_dir, run)
-        return self._get_custom_callbacks(cfg, run_dir, run)
+        return self._get_custom_callbacks(cfg, eval_env, run_dir, run)
 
     def _get_custom_callbacks(
         self,
         cfg: TrainConfig,
+        eval_env: TactexEnv,
         run_dir: Path,
         run: WandBRun | None,
     ) -> list[PPOCallback]:
@@ -249,6 +248,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
 
         Args:
             cfg: Training configuration.
+            eval_env: Evaluation environment.
             run_dir: Directory for checkpoint files.
             run: Optional W&B run for videos and checkpoint artifacts.
 
@@ -258,7 +258,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         """
         callbacks: list[PPOCallback] = []
         if cfg.algorithm.val_every:
-            callbacks.append(PPOEvalCallback(cfg.algorithm.val_every))
+            callbacks.append(PPOEvalCallback(eval_env, cfg.algorithm.val_every))
         callbacks.append(
             PPOCheckpointer(
                 save_dir=run_dir,
@@ -270,6 +270,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         if run is not None:
             callbacks.append(
                 PPOWandBVideoCallback(
+                    eval_env=eval_env,
                     run=run,
                     every_n_steps=cfg.video_every,
                     log_video=self._log_custom_video,
@@ -380,7 +381,6 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             env=env,
             device=cfg.device,
             seed=cfg.seed,
-            eval_env=eval_env,
         )
 
         return (
@@ -477,7 +477,9 @@ class TrainManager(BaseTrainManager[TrainConfig]):
 
     @staticmethod
     @torch.inference_mode()
-    def _log_custom_video(trainer: PPOTrainer, run: WandBRun) -> None:
+    def _log_custom_video(
+        trainer: PPOTrainer, eval_env: TactexEnv, run: WandBRun
+    ) -> None:
         """Render an evaluation video using deterministic policy actions
         and log it to W&B.
 
@@ -488,7 +490,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         Returns:
             None.
         """
-        env = trainer.eval_env
+        env = eval_env
         was_training = trainer.actor.training
         trainer.actor.eval()
         frames = []

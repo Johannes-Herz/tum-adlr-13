@@ -150,7 +150,6 @@ class PPOTrainer:
         agent: PPOAgent,
         optimizer: torch.optim.Optimizer,
         lr_scheduler: torch.optim.lr_scheduler.LRScheduler,
-        eval_env: TactexEnv,
     ):
         self.config = config
         self.agent = agent
@@ -158,7 +157,6 @@ class PPOTrainer:
         self.critic = agent.critic
         self.buffer = agent.buffer
         self.envs = agent.envs
-        self.eval_env = eval_env
         self.device = agent.device
         self.optimizer = optimizer
         self.lr_scheduler = lr_scheduler
@@ -232,8 +230,15 @@ class PPOTrainer:
         return metrics
 
     @torch.inference_mode()
-    def validation_phase(self) -> dict[str, float]:
-        eval_env = self.eval_env
+    def validation_phase(self, eval_env: TactexEnv) -> dict[str, float]:
+        """Evaluate the policy on the validation split.
+
+        Args:
+            eval_env: Evaluation environment.
+
+        Returns:
+            Mean IoU over all rays and at selected ray counts.
+        """
         indices = np.arange(len(eval_env.dataset))
         if not len(indices):
             raise ValueError("Empty validation split.")
