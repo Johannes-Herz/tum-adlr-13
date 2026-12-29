@@ -47,6 +47,9 @@ def _build_parser() -> argparse.ArgumentParser:
         )
         if name == "push":
             p.add_argument("-m", "--message", help="commit message")
+            p.add_argument(
+                "--tag", help="tag the upload, e.g. v1.0 (fails if the tag exists)"
+            )
     return parser
 
 
@@ -64,12 +67,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     else:
         result = manager.push(
-            message=args.message, delete=args.delete, dry_run=args.dry_run, **patterns
+            message=args.message,
+            delete=args.delete,
+            dry_run=args.dry_run,
+            tag=args.tag,
+            **patterns,
         )
         if args.dry_run:
             _print_status(result)
         else:
             print(f"pushed: {getattr(result, 'commit_url', result)}")
+            if args.tag:
+                print(f"tagged: {args.tag}")
     return 0
 
 

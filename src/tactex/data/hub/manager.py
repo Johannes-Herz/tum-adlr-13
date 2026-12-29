@@ -92,6 +92,14 @@ class DatasetHub:
             exist_ok=True,
         )
 
+    def _ensure_tag_is_free(self, tag: str) -> None:
+        """Raise if `tag` already exists, so a published version can't be replaced."""
+        refs = self.api.list_repo_refs(repo_id=self.repo_id, repo_type="dataset")
+        if tag in {ref.name for ref in refs.tags}:
+            raise ValueError(
+                f"Tag {tag!r} already exists in {self.repo_id}. Use a new tag."
+            )
+
     @staticmethod
     def _selected(
         path: str, allow_patterns: list[str] | None, ignore_patterns: list[str]
@@ -185,21 +193,28 @@ class DatasetHub:
         ignore_patterns: list[str] | None = None,
         delete: bool = False,
         dry_run: bool = False,
+        tag: str | None = None,
     ) -> Any:
         """Upload local -> remote in one commit. With `delete`, remove remote files missing locally.
+
+        With `tag`, the uploaded commit is tagged (e.g. "v1.0"). An existing tag is never
+        overwritten: the push fails before anything is uploaded.
 
         Returns the SyncStatus for a dry run, otherwise the commit info.
         """
         if not self.local_dir.is_dir():
             raise FileNotFoundError(f"Local dataset folder not found: {self.local_dir}")
+        if not dry_run:
+            self.ensure_repo()
+        if tag is not None:
+            self._ensure_tag_is_free(tag)
         if dry_run:
             return self.status(allow_patterns, ignore_patterns)
-        self.ensure_repo()
         ignore: list[str] = DEFAULT_IGNORE + (ignore_patterns or [])
         delete_patterns: list[str] | None = (
             self.status(allow_patterns, ignore_patterns).only_remote if delete else None
         )
-        return self.api.upload_folder(
+        commit = self.api.upload_folder(
             folder_path=self.local_dir,
             repo_id=self.repo_id,
             repo_type="dataset",
@@ -209,6 +224,14 @@ class DatasetHub:
             ignore_patterns=ignore,
             delete_patterns=delete_patterns or None,
         )
+        if tag is not None:
+            self.api.create_tag(
+                repo_id=self.repo_id,
+                tag=tag,
+                revision=commit.oid,
+                repo_type="dataset",
+            )
+        return commit
 
     def _prune_empty_dirs(self) -> None:
         for directory in sorted(
