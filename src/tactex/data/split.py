@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tactex.data.datasets import OccupancyGridDataset
+# from tactex.data.datasets import OccupancyGridDataset
 from tactex.paths import category_dir, res_dir, versioned_dir
 
 
@@ -123,74 +123,74 @@ def load_grid_metadata(dataset_path: Path) -> dict:
         return json.load(file)
 
 
-def load_dataset_splits(
-    config: dict, model_path: Path, split_types: list[str]
-) -> tuple[
-    OccupancyGridDataset | None,
-    OccupancyGridDataset | None,
-    OccupancyGridDataset | None,
-]:
-    if "categories" in config:
-        value = config["categories"]
-    elif "category" in config:
-        value = config["category"]
-    elif "name" in config:
-        value = config["name"]
-    else:
-        raise KeyError("Expected 'categories', 'category', or 'name' in config.")
+# def load_dataset_splits(
+#     config: dict, model_path: Path, split_types: list[str]
+# ) -> tuple[
+#     OccupancyGridDataset | None,
+#     OccupancyGridDataset | None,
+#     OccupancyGridDataset | None,
+# ]:
+#     if "categories" in config:
+#         value = config["categories"]
+#     elif "category" in config:
+#         value = config["category"]
+#     elif "name" in config:
+#         value = config["name"]
+#     else:
+#         raise KeyError("Expected 'categories', 'category', or 'name' in config.")
 
-    categories = [value] if isinstance(value, str) else value
+#     categories = [value] if isinstance(value, str) else value
 
-    train_datasets = []
-    val_datasets = []
-    test_datasets = []
-    for category in categories:
-        dataset_path, metadata = get_dataset_path({**config, "category": category})
-        split_path = get_split_path(model_path, category)
-        splits = load_split_indices(split_path)
+#     train_datasets = []
+#     val_datasets = []
+#     test_datasets = []
+#     for category in categories:
+#         dataset_path, metadata = get_dataset_path({**config, "category": category})
+#         split_path = get_split_path(model_path, category)
+#         splits = load_split_indices(split_path)
 
-        if "train" in split_types:
-            train_datasets.append(
-                OccupancyGridDataset(
-                    root=dataset_path.parent,
-                    split="train",
-                    in_memory=config.get("in_memory", False),
-                    limit=config.get("limits", {}).get("train"),
-                    filename="occupancy_grid",
-                    indices=splits["train"],
-                )
-            )
-        if "val" in split_types:
-            val_datasets.append(
-                OccupancyGridDataset(
-                    root=dataset_path.parent,
-                    split="val",
-                    in_memory=config.get("in_memory", False),
-                    limit=config.get("limits", {}).get("val"),
-                    filename="occupancy_grid",
-                    indices=splits["val"],
-                )
-            )
-        if "test" in split_types:
-            test_datasets.append(
-                OccupancyGridDataset(
-                    root=dataset_path.parent,
-                    split="test",
-                    in_memory=config.get("in_memory", False),
-                    limit=config.get("limits", {}).get("test"),
-                    filename="occupancy_grid",
-                    indices=splits["test"],
-                )
-            )
+#         if "train" in split_types:
+#             train_datasets.append(
+#                 OccupancyGridDataset(
+#                     root=dataset_path.parent,
+#                     split="train",
+#                     in_memory=config.get("in_memory", False),
+#                     limit=config.get("limits", {}).get("train"),
+#                     filename="occupancy_grid",
+#                     indices=splits["train"],
+#                 )
+#             )
+#         if "val" in split_types:
+#             val_datasets.append(
+#                 OccupancyGridDataset(
+#                     root=dataset_path.parent,
+#                     split="val",
+#                     in_memory=config.get("in_memory", False),
+#                     limit=config.get("limits", {}).get("val"),
+#                     filename="occupancy_grid",
+#                     indices=splits["val"],
+#                 )
+#             )
+#         if "test" in split_types:
+#             test_datasets.append(
+#                 OccupancyGridDataset(
+#                     root=dataset_path.parent,
+#                     split="test",
+#                     in_memory=config.get("in_memory", False),
+#                     limit=config.get("limits", {}).get("test"),
+#                     filename="occupancy_grid",
+#                     indices=splits["test"],
+#                 )
+#             )
 
-    train_dataset = (
-        OccupancyGridDataset.concatenate(train_datasets) if train_datasets else None
-    )
-    val_dataset = (
-        OccupancyGridDataset.concatenate(val_datasets) if val_datasets else None
-    )
-    test_dataset = (
-        OccupancyGridDataset.concatenate(test_datasets) if test_datasets else None
-    )
+#     train_dataset = (
+#         OccupancyGridDataset.concatenate(train_datasets) if train_datasets else None
+#     )
+#     val_dataset = (
+#         OccupancyGridDataset.concatenate(val_datasets) if val_datasets else None
+#     )
+#     test_dataset = (
+#         OccupancyGridDataset.concatenate(test_datasets) if test_datasets else None
+#     )
 
-    return train_dataset, val_dataset, test_dataset
+#     return train_dataset, val_dataset, test_dataset
