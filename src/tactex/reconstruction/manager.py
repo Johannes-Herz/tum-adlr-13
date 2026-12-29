@@ -121,7 +121,7 @@ class DataManager(ModuleManager[DataConfig]):
             max_rays=self.config.max_rays,
             name=f"{split}.dataloader",
             seed=seed,
-            num_workers=self.config.num_workers,
+            num_workers=self.config.num_workers if split == "train" else 0,
             optimized=True,
             per_process=(split == "train"),
             augment=self.config.augment and split == "train",
@@ -225,6 +225,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         )
         metrics = MetricManager(cfg.metrics).build(loss_fn=loss_fn)
         train_tracker, val_tracker = build_trackers(metrics=metrics, device=cfg.device)
+        val_dataloader = list(val_dataloader)
 
         return (
             model,
