@@ -486,6 +486,31 @@ def ellipse(
     return params
 
 
+def _arc_bbox_centers(
+    radii: np.ndarray, apertures: np.ndarray, angles: np.ndarray
+) -> np.ndarray:
+    """Bounding-box centers `(k, 2)` of arcs whose circle center is the origin.
+
+    The round-capped band extends the centerline by the same amount on every side, so the
+    centerline's bounding box has the same center.
+    """
+    middle: np.ndarray = angles + np.pi / 2  # arcs are symmetric around local +y
+    half: np.ndarray = apertures / 2
+
+    def _reach(direction: float) -> np.ndarray:
+        """Largest centerline coordinate along `direction`."""
+        gap: np.ndarray = np.abs((direction - middle + np.pi) % (2 * np.pi) - np.pi)
+        return radii * np.cos(np.maximum(gap - half, 0.0))
+
+    return np.stack(
+        [
+            (_reach(0.0) - _reach(np.pi)) / 2,
+            (_reach(np.pi / 2) - _reach(3 * np.pi / 2)) / 2,
+        ],
+        axis=-1,
+    )
+
+
 def arc(
     primitive_config: ArcConfig, grid_config: GridConfig, rng: np.random.Generator
 ) -> SampleParams:
@@ -530,6 +555,11 @@ def arc(
     params["centers"] = _place_symmetric(
         *_extents(params), grid_config, rng, center=primitive_config.center
     )
+    if primitive_config.center is not None:
+        # Open arcs fill only part of their circle: center the visible shape instead.
+        params["centers"] -= _arc_bbox_centers(
+            params["radii"], params["apertures"], params["angles"]
+        )
     return params
 
 

@@ -25,7 +25,6 @@ class BasePrimitiveConfig(FileConfig):
     """Fixed bounding-box center for every shape, e.g. (0, 0). None places shapes randomly.
 
     (0, 0) always fits; other points may cut off shapes at the grid edge.
-    For arcs this is the circle center, so open arcs sit slightly off their bounding-box center.
     """
 
 
