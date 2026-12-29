@@ -61,3 +61,61 @@ data/datasets/<name>/res064/v001/
 ```
 
 Existing data is never overwritten. If a dataset with the same seed already exists, the command stops with an error. Delete its folder to regenerate it from scratch, or pass `--allow-seed-reuse` to save the new data as the next version (`v002`, ...).
+
+## Models
+
+The reconstruction model predicts the full 64×64 shape from the cells observed by a set of rays. There are two architectures:
+
+- **`unet`:** a standard U-Net
+- **`resunet`:** a U-Net with residual blocks
+
+Their configs are in [`configs/reconstruction/v1`](configs/reconstruction/v1) and use all of dataset v1, so generate it first (see [above](#regenerate-dataset-v1)).
+
+### Setup
+
+Runs are logged to [Weights & Biases](https://wandb.ai). Add your API key to the `.env` file:
+
+```bash
+TACTEX_WANDB_KEY=<your key>
+```
+
+The configs expect an NVIDIA GPU (`device: cuda`).
+
+### 1. Find good hyperparameters
+
+Each sweep tries 40 random configurations and stops weak ones early. Sweep runs do not save checkpoints.
+
+```bash
+uv run python scripts/training/train.py reconstruction configs/reconstruction/v1/unet/sweep.yaml --sweep
+uv run python scripts/training/train.py reconstruction configs/reconstruction/v1/resunet/sweep.yaml --sweep
+```
+
+Compare the runs by `val/iou_occ` in the W&B project `reconstruction-v1`.
+
+> Keep `batch_size`, `num_workers` and `max_rays` the same in all configs. They determine the validation rays, so changing them makes scores incomparable.
+
+### 2. Train the final model
+
+Copy the best values into the matching `train.yaml`, then run:
+
+```bash
+uv run python scripts/training/train.py reconstruction configs/reconstruction/v1/unet/train.yaml
+uv run python scripts/training/train.py reconstruction configs/reconstruction/v1/resunet/train.yaml
+```
+
+Checkpoints are saved to `models/reconstruction/<W&B project>/<run id>/` and uploaded to W&B when training ends:
+
+- `best.pt`: the epoch with the highest `val/iou_occ`
+- `latest.pt`: the most recent save (every 5 epochs)
+
+RL runs use the same layout under `models/rl/`, with `best.zip` and `latest.zip`. Runs without W&B use the dataset names instead of the project.
+
+### 3. Use a trained model
+
+Set `ckpt_path` in a config to a path relative to `models/`, or to a W&B reference:
+
+```yaml
+ckpt_path: wandb://<entity>/<project>/<run id>:best  # or :latest
+```
+
+If the checkpoint is already in the folder above, whether trained here or downloaded earlier, it is loaded from disk without contacting W&B. Otherwise it is downloaded there first. Local files are not checked for updates: delete the file to download it again.
