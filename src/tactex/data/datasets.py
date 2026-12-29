@@ -11,7 +11,7 @@ from tactex.settings import get_settings
 from tactex.timings import timed
 
 
-class OccupancyGridDatasetV2(Dataset):
+class OccupancyGridDataset(Dataset):
     @timed()
     def __init__(
         self,
@@ -55,9 +55,9 @@ def build_presplit_dataset(
     config: PresplitDataConfig, split: Literal["train", "val", "test"]
 ) -> ConcatDataset:
     """Build a concatenated dataset from the provided configuration."""
-    datasets: list[OccupancyGridDatasetV2] = []
+    datasets: list[OccupancyGridDataset] = []
     for ref in config.datasets:
-        dataset = OccupancyGridDatasetV2(
+        dataset = OccupancyGridDataset(
             filepath=versioned_dir(
                 dataset_dir(ref.name, config.resolution), ref.version
             )
@@ -88,7 +88,7 @@ def build_single_file_dataset(
             split_dir / name / "split_indices.npz"
         )  # legacy: split saved next to a reconstructor
 
-    datasets: list[OccupancyGridDatasetV2] = []
+    datasets: list[OccupancyGridDataset] = []
     for name in config.names:
         grid_dir: Path = versioned_dir(
             res_dir(
@@ -100,7 +100,7 @@ def build_single_file_dataset(
             split
         ]
         datasets.append(
-            OccupancyGridDatasetV2(
+            OccupancyGridDataset(
                 filepath=grid_dir / "occupancy_grid.npy",
                 rows=rows,
                 in_memory=config.in_memory,

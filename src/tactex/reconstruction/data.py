@@ -1,98 +1,12 @@
-from pathlib import Path
-from typing import Literal
-
 import numpy as np
 import torch
-from torch.utils.data import ConcatDataset, DataLoader, Dataset
+from torch.utils.data import ConcatDataset, DataLoader
 
 from tactex import timings
 from tactex.sensing.raycasting import cast, sample, traverse
 from tactex.sensing.raycasting_optimized import sample_and_cast_dda
 from tactex.timings import TimedDataLoader, timed
 from tactex.typing import OccupancyGrid2D, Ray2D, Traversal2D, TraversalGrid2D
-
-
-class OccupancyGridDataset(Dataset):
-    """Loads occupancy grids from disk.
-    Expected layout in `root`:
-        grids.npy   (N, D, H, W)  uint8/bool
-
-    When using filename, since entire dataset is in one file, e.g. occupancy_grids.npy, be careful usinf "in_memory=True",
-    as it each split will load the enitre dataset into memory.
-    """
-
-    @timed()
-    def __init__(
-        self,
-        root: Path,
-        split: Literal["train", "val", "test"],
-        in_memory: bool = False,
-        limit: int | None = None,
-        filename: str | None = None,
-        indices: np.ndarray | None = None,
-    ):
-        self.root: Path = root
-        self.split: Literal["train", "val", "test"] = split
-        self.in_memory: bool = in_memory
-        self.mmap_mode: Literal["r"] | None = None if in_memory else "r"
-        self.grids: np.ndarray | np.memmap | None = None
-        self.limit: int | None = limit
-
-        self.filenmae = f"{filename}.npy" if filename else f"{self.split}.npy"
-        self.indices = (
-            np.asarray(indices, dtype=np.int64) if indices is not None else None
-        )
-
-        self._combined: ConcatDataset | None = None
-
-    @classmethod
-    def concatenate(
-        cls, datasets: list["OccupancyGridDataset"]
-    ) -> "OccupancyGridDataset":
-        """Concatenate multiple OccupancyGridDataset instances into one."""
-        if not datasets:
-            raise ValueError("At least one dataset is required.")
-
-        first = datasets[0]
-        if len(datasets) == 1:
-            return first
-
-        combined = cls(root=first.root, split=first.split)
-        combined._combined = ConcatDataset(datasets)
-        return combined
-
-    def _lazy_load(self) -> np.ndarray | np.memmap:
-        if self.grids is None:
-            self.grids = np.load(self.root / self.filenmae, mmap_mode=self.mmap_mode)
-        return self.grids
-
-    def __getitem__(self, index: int) -> np.ndarray:
-        if self._combined is not None:
-            if isinstance(index, np.ndarray):
-                return np.stack([self._combined[int(i)] for i in index])
-            return self._combined[index]
-
-        if self.grids is None:
-            self._lazy_load()
-
-        if self.indices is not None:
-            index = self.indices[index]
-
-        return np.array(self.grids[index]).astype(np.bool)
-
-    def __len__(self):
-        if self._combined is not None:
-            return len(self._combined)
-
-        if self.grids is None:
-            self._lazy_load()
-
-        if self.indices is not None:
-            length = len(self.indices)
-        else:
-            length = self.grids.shape[0]
-
-        return min(self.limit, length) if self.limit is not None else length
 
 
 class TactileCollate:
@@ -167,7 +81,7 @@ class OptimizedTactileCollate:
 
 
 def build_dataloader(
-    dataset: OccupancyGridDataset,
+    dataset: ConcatDataset,
     batch_size: int,
     shuffle: bool,
     resolution: int,

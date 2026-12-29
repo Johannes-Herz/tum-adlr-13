@@ -6,8 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+from tactex.data.datasets import OccupancyGridDataset
 from tactex.paths import category_dir, res_dir, versioned_dir
-from tactex.reconstruction.data import OccupancyGridDataset
 
 
 def split_indices(
