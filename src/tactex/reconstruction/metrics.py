@@ -1,10 +1,8 @@
 from collections.abc import Callable
 from typing import Literal
 
-import numpy as np
 import torch
 import torch.nn.functional as F
-from scipy.spatial import cKDTree
 from torchmetrics import Metric, MetricCollection, MetricTracker
 from torchmetrics.classification import (
     BinaryAccuracy,
@@ -22,6 +20,7 @@ MetricName = Literal[
     "recall",
     "f1",
     "chamfer",
+    "boundary_f1",
 ]
 
 
@@ -69,7 +68,14 @@ class LossMetric(Metric):
 
 
 class ChamferDistanceMetric(Metric):
-    """Computes the Chamfer distance between two point clouds."""
+    """Symmetric Chamfer distance between occupancy grids, in cells.
+
+    Per shape, the mean Euclidean distance from each target point to the nearest
+    predicted point plus the reverse, averaged over all shapes. Points are the
+    boundary cells (``mode="contour"``) or all occupied cells (``mode="full"``).
+
+    Shapes whose prediction or target has no points are skipped.
+    """
 
     is_differentiable: bool = False
     higher_is_better: bool = False
@@ -88,24 +94,41 @@ class ChamferDistanceMetric(Metric):
         self.threshold: float = threshold
         self.mode: Literal["contour", "full"] = mode
 
-    def _extract_boundary_points(self, grid: torch.Tensor) -> list[np.ndarray]:
-        """Extract boundary points from a binary occupancy grid.
+    @staticmethod
+    def _boundary(grid: torch.Tensor) -> torch.Tensor:
+        """Occupied cells of ``(B, H, W)`` with a free 8-neighbour inside the grid."""
+        free: torch.Tensor = (~grid).float()
+        return grid & (F.max_pool2d(free, kernel_size=3, stride=1, padding=1) > 0.5)
+
+    @staticmethod
+    def _min_plus_last_dim(cost: torch.Tensor) -> torch.Tensor:
+        """Return ``min_k cost[..., k] + (i - k)**2`` for every index ``i``."""
+        index: torch.Tensor = torch.arange(
+            cost.shape[-1], device=cost.device, dtype=cost.dtype
+        )
+        result: torch.Tensor = torch.full_like(cost, float("inf"))
+        # Looping over k keeps memory at the size of the grid.
+        for k in range(cost.shape[-1]):
+            result = torch.minimum(result, cost[..., k : k + 1] + (index - k) ** 2)
+        return result
+
+    @classmethod
+    def _distance_to(cls, mask: torch.Tensor) -> torch.Tensor:
+        """Exact Euclidean distance from every cell to the nearest cell in ``mask``.
+
+        The squared distance separates into a pass along each axis.
 
         Args:
-            grid: Binary occupancy grid of shape ``(B, H, W)``.
+            mask: Boolean grid of shape ``(B, H, W)``.
         Returns:
-            Boundary points of shape ``(B, N, 2)``, where ``N`` is the number of
-            boundary points in each batch.
+            Distances of shape ``(B, H, W)``; ``inf`` where the mask is empty.
         """
-        grid_f: torch.Tensor = grid.to(torch.float32)
-        eroded: torch.Tensor = -F.max_pool2d(
-            -grid_f, kernel_size=3, stride=1, padding=1
+        cost: torch.Tensor = torch.zeros(mask.shape, device=mask.device).masked_fill(
+            ~mask, float("inf")
         )
-        boundary_masks: np.ndarray = ((grid_f > 0.5) & (eroded < 0.5)).cpu().numpy()
-        return [
-            np.argwhere(boundary_mask).astype(np.float32)
-            for boundary_mask in boundary_masks
-        ]
+        cost = cls._min_plus_last_dim(cost)
+        cost = cls._min_plus_last_dim(cost.transpose(1, 2)).transpose(1, 2)
+        return cost.sqrt()
 
     def update(self, preds: torch.Tensor, target: torch.Tensor):
         """Add the Chamfer distance of one batch.
@@ -125,46 +148,126 @@ class ChamferDistanceMetric(Metric):
         target_binary: torch.Tensor = (target > 0.5).to(torch.bool)
 
         if self.mode == "contour":
-            pred_points: list[np.ndarray] = self._extract_boundary_points(preds_binary)
-            target_points: list[np.ndarray] = self._extract_boundary_points(
-                target_binary
-            )
+            pred_points: torch.Tensor = self._boundary(preds_binary)
+            target_points: torch.Tensor = self._boundary(target_binary)
         elif self.mode == "full":
-            pred_points: list[np.ndarray] = [
-                np.argwhere(pred.detach().cpu().numpy()).astype(np.float32)
-                for pred in preds_binary
-            ]
-            target_points: list[np.ndarray] = [
-                np.argwhere(target.detach().cpu().numpy()).astype(np.float32)
-                for target in target_binary
-            ]
+            pred_points = preds_binary
+            target_points = target_binary
         else:
             raise ValueError(f"Unknown mode: {self.mode}")
 
-        chamfer_distance: float = 0.0
-        num_samples: int = 0
-        for pred_batch, target_batch in zip(pred_points, target_points):
-            if len(pred_batch) == 0 or len(target_batch) == 0:
-                continue
+        dims: tuple[int, int] = (1, 2)
+        n_pred: torch.Tensor = pred_points.sum(dims)
+        n_target: torch.Tensor = target_points.sum(dims)
+        valid: torch.Tensor = (n_pred > 0) & (n_target > 0)
 
-            pred_tree: cKDTree = cKDTree(pred_batch)
-            target_tree: cKDTree = cKDTree(target_batch)
-            dist_target_to_pred, _ = pred_tree.query(target_batch, k=1)
-            dist_pred_to_target, _ = target_tree.query(pred_batch, k=1)
+        target_to_pred: torch.Tensor = self._distance_to(pred_points).masked_fill(
+            ~target_points, 0.0
+        ).sum(dims) / n_target.clamp(min=1)
+        pred_to_target: torch.Tensor = self._distance_to(target_points).masked_fill(
+            ~pred_points, 0.0
+        ).sum(dims) / n_pred.clamp(min=1)
 
-            chamfer_distance += float(
-                np.mean(dist_target_to_pred) + np.mean(dist_pred_to_target)
-            )
-            num_samples += 1
-
-        self.chamfer_distance += chamfer_distance
-        self.n_samples += num_samples
+        distance: torch.Tensor = target_to_pred + pred_to_target
+        self.chamfer_distance += distance.masked_fill(~valid, 0.0).sum()
+        self.n_samples += valid.sum()
 
     def compute(self) -> torch.Tensor:
         """Return the mean Chamfer distance over all samples seen since the last reset."""
         if self.n_samples == 0:
             return torch.tensor(float("nan"), device=self.chamfer_distance.device)
         return self.chamfer_distance / self.n_samples
+
+
+class BoundaryF1Metric(Metric):
+    """Boundary F1 score with a pixel tolerance, averaged over shapes.
+
+    Precision is the fraction of predicted boundary cells within ``tolerance``
+    cells of the target boundary; recall is the reverse. The score is their
+    harmonic mean per shape, so every shape counts equally regardless of its area.
+
+    Compared to IoU, a small boundary offset on a thin shape is not punished as
+    if the shape were missing. Compared to the Chamfer distance, it is bounded in
+    ``[0, 1]``, runs batched on the GPU, and counts empty predictions as 0
+    instead of skipping them.
+
+    Errors up to ``tolerance`` cells are invisible to this metric, so keep the
+    tolerance small relative to the resolution (1 is meant for 64x64 grids).
+    """
+
+    is_differentiable: bool = False
+    higher_is_better: bool = True
+    full_state_update: bool = False
+
+    def __init__(self, threshold: float = 0.5, tolerance: int = 1):
+        """
+        Args:
+            threshold: Probability above which a cell counts as occupied.
+            tolerance: Maximum distance in cells (Chebyshev, i.e. diagonal
+                neighbours have distance 1) at which boundary cells match.
+        """
+        super().__init__()
+        if tolerance < 0:
+            raise ValueError(f"tolerance must be >= 0, got {tolerance}")
+        self.threshold: float = threshold
+        self.tolerance: int = tolerance
+        self.add_state("score_sum", default=torch.tensor(0.0), dist_reduce_fx="sum")
+        self.add_state("n_samples", default=torch.tensor(0), dist_reduce_fx="sum")
+
+    @staticmethod
+    def _boundary(grid: torch.Tensor) -> torch.Tensor:
+        """Occupied cells with a free 8-neighbour; outside the grid counts as free."""
+        free: torch.Tensor = F.pad(1.0 - grid, (1, 1, 1, 1), value=1.0)
+        return grid * F.max_pool2d(free, kernel_size=3, stride=1)
+
+    def _dilate(self, boundary: torch.Tensor) -> torch.Tensor:
+        """Mark all cells within ``tolerance`` of a boundary cell."""
+        return F.max_pool2d(
+            boundary,
+            kernel_size=2 * self.tolerance + 1,
+            stride=1,
+            padding=self.tolerance,
+        )
+
+    def update(self, preds: torch.Tensor, target: torch.Tensor):
+        """Add the scores of one batch.
+
+        Args:
+            preds: Logits or probabilities of shape ``(B, H, W)`` or
+                ``(B, 1, H, W)``. As in torchmetrics, the sigmoid is only applied
+                if any value lies outside ``[0, 1]``.
+            target: Occupancy grids of the same shape.
+        """
+        if preds.ndim == 3:
+            preds = preds.unsqueeze(1)
+        if target.ndim == 3:
+            target = target.unsqueeze(1)
+
+        is_probability: torch.Tensor = ((preds >= 0) & (preds <= 1)).all()
+        probs: torch.Tensor = torch.where(is_probability, preds, preds.sigmoid())
+        pred_boundary: torch.Tensor = self._boundary((probs > self.threshold).float())
+        target_boundary: torch.Tensor = self._boundary((target > 0.5).float())
+
+        dims: tuple[int, ...] = (1, 2, 3)
+        n_pred: torch.Tensor = pred_boundary.sum(dims)
+        n_target: torch.Tensor = target_boundary.sum(dims)
+        precision: torch.Tensor = (pred_boundary * self._dilate(target_boundary)).sum(
+            dims
+        ) / n_pred.clamp(min=1)
+        recall: torch.Tensor = (target_boundary * self._dilate(pred_boundary)).sum(
+            dims
+        ) / n_target.clamp(min=1)
+
+        # One side empty: both terms are 0, so F1 is 0. Both empty: perfect match.
+        f1: torch.Tensor = 2 * precision * recall / (precision + recall).clamp(min=1e-8)
+        f1 = torch.where((n_pred == 0) & (n_target == 0), torch.ones_like(f1), f1)
+
+        self.score_sum += f1.sum()
+        self.n_samples += f1.numel()
+
+    def compute(self) -> torch.Tensor:
+        """Return the mean score over all shapes seen since the last reset."""
+        return self.score_sum / self.n_samples
 
 
 REGISTRY: dict[MetricName, type[Metric]] = {
@@ -175,6 +278,7 @@ REGISTRY: dict[MetricName, type[Metric]] = {
     "recall": BinaryRecall,
     "f1": BinaryF1Score,
     "chamfer": ChamferDistanceMetric,
+    "boundary_f1": BoundaryF1Metric,
 }
 
 
@@ -193,10 +297,10 @@ def build_metrics(
         loss_fn: Loss tracked as ``"loss"``; should be the training loss.
         threshold: Probability above which a cell counts as occupied.
         metrics: Optional list of metric names to include. If ``None``, all metrics are included. Valid names are ``"loss"``, ``"iou_occ"``,
-            ``"accuracy"``, ``"precision"``, ``"recall"``, ``"f1"``, and ``"chamfer"``.
+            ``"accuracy"``, ``"precision"``, ``"recall"``, ``"f1"``, ``"chamfer"``,
+            and ``"boundary_f1"``.
     Returns:
-        MetricCollection with keys ``loss``, ``iou_occ``, ``accuracy``, ``precision``,
-        ``recall`` and ``f1``. Every metric defines ``higher_is_better``.
+        MetricCollection with one entry per requested name. Every metric defines ``higher_is_better``.
     """
     return MetricCollection(
         metrics={
