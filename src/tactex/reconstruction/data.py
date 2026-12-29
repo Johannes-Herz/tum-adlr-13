@@ -41,14 +41,27 @@ class TactileCollate:
         return x, y
 
 
+def _random_flip_rot90(grid: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Apply one of the 8 lossless square symmetries (mirror and 90 degree rotations)."""
+    if rng.random() < 0.5:
+        grid = np.fliplr(grid)
+    return np.rot90(grid, k=rng.integers(4))
+
+
 class OptimizedTactileCollate:
     def __init__(
-        self, resolution: int, max_rays: int, seed: int, per_process: bool = True
+        self,
+        resolution: int,
+        max_rays: int,
+        seed: int,
+        per_process: bool = True,
+        augment: bool = False,
     ):
         self.resolution: int = resolution
         self.max_rays: int = max_rays
         self.seed: int = seed
         self.per_process: bool = per_process
+        self.augment: bool = augment
         self._rng: np.random.Generator | None = None
         self._rng_key: int | None = None
 
@@ -69,6 +82,8 @@ class OptimizedTactileCollate:
 
         if isinstance(batch[0], (tuple, list)):
             batch = [b[0] for b in batch]
+        if self.augment:  # before ray casting, so rays and target match
+            batch = [_random_flip_rot90(grid, rng) for grid in batch]
         batch: OccupancyGrid2D = np.stack(batch, axis=0)
         B, _, _ = batch.shape
         num_rays: np.ndarray = rng.integers(low=1, high=self.max_rays, size=(B, 1))
@@ -91,10 +106,17 @@ def build_dataloader(
     num_workers: int = 0,
     optimized: bool = False,
     per_process: bool = False,
+    augment: bool = False,
 ) -> DataLoader:
+    if augment and not optimized:
+        raise ValueError("augment=True needs optimized=True.")
     collate_fn = (
         OptimizedTactileCollate(
-            resolution=resolution, max_rays=max_rays, seed=seed, per_process=per_process
+            resolution=resolution,
+            max_rays=max_rays,
+            seed=seed,
+            per_process=per_process,
+            augment=augment,
         )
         if optimized
         else TactileCollate(resolution=resolution, max_rays=max_rays, seed=seed)

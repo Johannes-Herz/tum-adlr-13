@@ -124,6 +124,7 @@ class DataManager(ModuleManager[DataConfig]):
             num_workers=self.config.num_workers,
             optimized=True,
             per_process=(split == "train"),
+            augment=self.config.augment and split == "train",
         )
 
     def build(

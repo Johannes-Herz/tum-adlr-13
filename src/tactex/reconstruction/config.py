@@ -24,6 +24,8 @@ class _DataLoaderBase(FileConfig):
     max_rays: int = Field(default=100, gt=0)
     batch_size: int = Field(default=32, gt=0)
     num_workers: int = Field(default=4, ge=0)
+    augment: bool = False
+    """Randomly mirror and rotate training shapes by multiples of 90 degrees."""
 
 
 class _PresplitDataConfig(PresplitDataConfig, _DataLoaderBase):
