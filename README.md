@@ -41,13 +41,13 @@ All v1 configs are in [`configs/datasets/v1`](configs/datasets/v1). Every shape 
 
 ```bash
 uv run python -m tactex.shapes.primitives.cli --config configs/datasets/v1/primitives.yaml
-uv run python -m tactex.shapes.shapenet.cli --config configs/datasets/v1/shapenet/airplane.yaml configs/datasets/v1/shapenet/guitar.yaml configs/datasets/v1/shapenet/knife.yaml configs/datasets/v1/shapenet/mug.yaml
+uv run python -m tactex.shapes.shapenet.cli --config configs/datasets/v1/shapenet/airplane.yaml configs/datasets/v1/shapenet/chair.yaml configs/datasets/v1/shapenet/guitar.yaml configs/datasets/v1/shapenet/knife.yaml configs/datasets/v1/shapenet/mug.yaml configs/datasets/v1/shapenet/pistol.yaml
 ```
 
 | Source | Shapes | Images |
 |---|---|---|
 | Primitives | circle, rectangle, triangle, polygon, capsule, blob, ellipse, arc | 38,250 |
-| ShapeNet | airplane, guitar, knife, mug | 40,864 |
+| ShapeNet | airplane, chair, guitar, knife, mug, pistol | 60,995 |
 
 ### Output
 
@@ -90,7 +90,7 @@ uv run python scripts/training/train.py reconstruction configs/reconstruction/v1
 uv run python scripts/training/train.py reconstruction configs/reconstruction/v1/resunet/sweep.yaml --sweep
 ```
 
-Compare the runs by `val/iou_occ` in the W&B project `reconstruction-v1`.
+Each architecture has its own W&B project: `reconstruction-unet-v1` and `reconstruction-resunet-v1`. Compare the runs by `val/iou_occ`.
 
 > Keep `batch_size`, `num_workers` and `max_rays` the same in all configs. They determine the validation rays, so changing them makes scores incomparable.
 
