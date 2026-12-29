@@ -212,7 +212,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         train_dataloader, val_dataloader = DataManager(cfg.data).build(
             splits=("train", "val"), seed=cfg.seed
         )
-        # val_dataloader = list(val_dataloader) # Note: Activate this to fix casted rays -> how can we make this better?
+        val_dataloader = list(val_dataloader)
         loss_fn: torch.nn.Module = LossManager(cfg.loss).build()
         optimizer: torch.optim.Optimizer = OptimizerManager(cfg.optimizer).build(
             model=model
@@ -225,7 +225,6 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         )
         metrics = MetricManager(cfg.metrics).build(loss_fn=loss_fn)
         train_tracker, val_tracker = build_trackers(metrics=metrics, device=cfg.device)
-        val_dataloader = list(val_dataloader)
 
         return (
             model,
