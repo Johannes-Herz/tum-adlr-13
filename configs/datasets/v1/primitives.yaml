@@ -5,42 +5,44 @@ grid_config:
   resolution: 64
 
 primitive_configs:
+  # Centered circles only differ in radius (~290 distinct ones at 64x64), so test circles
+  # also appear in train. Report their test score separately.
   - primitive: circle
-    num_samples: 2500
+    num_samples: 250
     center: [0.0, 0.0]
     min_radius: 0.1
 
   - primitive: rectangle
-    num_samples: 5000
+    num_samples: 3000
     center: [0.0, 0.0]
     min_size: 0.1
 
   - primitive: triangle
-    num_samples: 6000
+    num_samples: 5000
     center: [0.0, 0.0]
     min_area: 0.06
     min_height: 0.18
 
   - primitive: polygon
-    num_samples: 15000
+    num_samples: 10000
     center: [0.0, 0.0]
     max_concavity: 0.75
 
   - primitive: capsule
-    num_samples: 6000
+    num_samples: 3000
     center: [0.0, 0.0]
     min_radius: 0.06
 
   - primitive: blob
-    num_samples: 15000
+    num_samples: 10000
     center: [0.0, 0.0]
 
   - primitive: ellipse
-    num_samples: 5000
+    num_samples: 2000
     center: [0.0, 0.0]
     min_semi_axis: 0.1
 
   - primitive: arc
-    num_samples: 10000
+    num_samples: 5000
     center: [0.0, 0.0]
     min_thickness: 0.07
