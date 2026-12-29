@@ -1,0 +1,16 @@
+# ShapeNet airplane: 2500 of 4045 objects x 4 = 10000 shapes
+categories:
+  - "02691156"
+resolution: 64
+samples_per_object: 4
+max_objects: 2500
+split_ratios: [0.8, 0.1, 0.1]
+seed: 42
+
+scale_range: [0.6, 1.0]
+padding: 2
+orientation: canonical
+max_tilt_deg: 0.0
+inplane_rotation_deg: 180.0
+mirror: true
+placement: center

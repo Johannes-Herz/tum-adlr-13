@@ -1,0 +1,16 @@
+# ShapeNet guitar: 797 objects x 12 = 9564 shapes
+categories:
+  - "03467517"
+resolution: 64
+samples_per_object: 12
+max_objects: null
+split_ratios: [0.8, 0.1, 0.1]
+seed: 42
+
+scale_range: [0.6, 1.0]
+padding: 2
+orientation: canonical
+max_tilt_deg: 0.0
+inplane_rotation_deg: 180.0
+mirror: true
+placement: center
