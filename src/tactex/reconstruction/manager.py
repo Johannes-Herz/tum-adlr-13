@@ -163,8 +163,8 @@ class TrainManager(BaseTrainManager[TrainConfig]):
                 Checkpointer(
                     save_dir=run_dir,
                     every_n_epochs=cfg.ckpt_every,
-                    metric="val/iou_occ",
-                    mode="max",
+                    metric=cfg.early_stopping_metric,
+                    mode=cfg.early_stopping_mode,
                     save_to_wandb=run is not None,
                 )
             )

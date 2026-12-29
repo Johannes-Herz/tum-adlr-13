@@ -90,7 +90,7 @@ uv run python scripts/training/train.py reconstruction configs/reconstruction/v1
 uv run python scripts/training/train.py reconstruction configs/reconstruction/v1/resunet/sweep.yaml --sweep
 ```
 
-Each architecture has its own W&B project: `reconstruction-unet-v1` and `reconstruction-resunet-v1`. Compare the runs by `val/iou_occ`.
+Each architecture has its own W&B project: `reconstruction-unet-v1` and `reconstruction-resunet-v1`. Compare the runs by `val/boundary_f1`.
 
 > Keep `batch_size`, `num_workers` and `max_rays` the same in all configs. They determine the validation rays, so changing them makes scores incomparable.
 
@@ -105,7 +105,7 @@ uv run python scripts/training/train.py reconstruction configs/reconstruction/v1
 
 Checkpoints are saved to `models/reconstruction/<W&B project>/<run id>/` and uploaded to W&B when training ends:
 
-- `best.pt`: the epoch with the highest `val/iou_occ`
+- `best.pt`: the epoch with the best `early_stopping_metric` (`val/boundary_f1` in the v1 configs)
 - `latest.pt`: the most recent save (every 5 epochs)
 
 RL runs use the same layout under `models/rl/`, with `best.zip` and `latest.zip`. Runs without W&B use the dataset names instead of the project.

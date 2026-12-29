@@ -115,7 +115,7 @@ class TrainConfig(BaseTrainConfig):
     epochs: int = Field(default=10, gt=0)
     use_amp: bool = Field(default=True)
     early_stopping_patience: int | None = Field(default=None, gt=0)
-    early_stopping_metric: str = Field(default="val/iou_occ")
+    early_stopping_metric: str = Field(default="val/boundary_f1")
     early_stopping_mode: Literal["min", "max"] = Field(default="max")
 
     data: DataConfig
