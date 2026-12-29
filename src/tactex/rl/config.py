@@ -84,7 +84,7 @@ class _AlgorithmBase(FileConfig):
     """Fields shared by every algorithm."""
 
     learning_rate: float = Field(default=3e-4, gt=0)
-    ckpt_path: Path | None = Field(default=None)
+    ckpt_path: str | Path | None = Field(default=None)
 
 
 class _SB3Base(_AlgorithmBase):

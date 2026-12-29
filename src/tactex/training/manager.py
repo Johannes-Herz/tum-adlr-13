@@ -14,7 +14,7 @@ import wandb
 from wandb.sdk.lib.runid import generate_id
 
 from tactex.configs.train import TrainConfig
-from tactex.settings import get_settings
+from tactex.training import checkpoints
 from tactex.training.wandb import WandBRun
 
 
@@ -66,8 +66,9 @@ class TrainManager[TConfig: TrainConfig](ABC):
         )
 
     def run_dir(self, cfg: TConfig, run_id: str) -> Path:
-        base: Path = cfg.ckpt_path or get_settings().models_root
-        return base / cfg.KIND / cfg.data.label / run_id
+        """Same directory that a wandb:// reference to this run resolves to."""
+        group: str = cfg.wandb.project if cfg.wandb is not None else cfg.data.label
+        return checkpoints.run_dir(cfg.KIND, group, run_id, root=cfg.ckpt_path)
 
     @abstractmethod
     def _train(self, cfg: TConfig, run_dir: Path, run: WandBRun | None) -> Any:

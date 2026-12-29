@@ -4,8 +4,8 @@ import numpy as np
 import wandb
 from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 
-from tactex.reconstruction.callbacks import Checkpointer
 from tactex.rl.env import TactexEnv
+from tactex.training.checkpoints import artifact_name
 
 
 class SB3Checkpointer(BaseCallback):
@@ -31,9 +31,7 @@ class SB3Checkpointer(BaseCallback):
         self.save_dir.mkdir(parents=True, exist_ok=True)
 
     def _save_wandb_artifact(self, path: Path, alias: str) -> None:
-        artifact = wandb.Artifact(
-            name=Checkpointer.checkpoint_name(wandb.run.id, None), type="model"
-        )
+        artifact = wandb.Artifact(name=artifact_name(wandb.run.id), type="model")
         artifact.add_file(str(path), name=path.name)
         wandb.run.log_artifact(artifact, aliases=[alias])
 

@@ -35,7 +35,8 @@ from tactex.rl.registry import (
 from tactex.rl.rewards import RewardFunction, WeightedSumRewardFunction
 from tactex.rl.sb3 import TactexSB3Wrapper
 from tactex.rl.trainer import PPOTrainer
-from tactex.settings import VAL_SEED, get_settings
+from tactex.settings import VAL_SEED
+from tactex.training.checkpoints import resolve_checkpoint
 from tactex.training.manager import TrainManager as BaseTrainManager
 from tactex.training.wandb import WandBRun
 
@@ -113,18 +114,12 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
 
         cls: type[BaseAlgorithm] = SB3_ALGORITHMS[self.config.type]
         if self.config.ckpt_path is not None:
-            path: Path = (
-                self.config.ckpt_path
-                if self.config.ckpt_path.is_absolute()
-                else get_settings().models_root / self.config.ckpt_path
-            )
-            if not path.exists():
-                raise FileNotFoundError(f"Checkpoint not found: {path}")
+            ckpt_path: Path = resolve_checkpoint(self.config.ckpt_path, kind="rl")
             overrides: dict[str, Any] = self.extract_kwargs(
                 cls, self.config, exclude={"type"}
             )
             algorithm = cls.load(
-                path,
+                ckpt_path,
                 env=env,
                 device=device,
                 custom_objects=overrides

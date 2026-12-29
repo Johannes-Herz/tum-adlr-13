@@ -32,7 +32,8 @@ from tactex.reconstruction.data import (
 from tactex.reconstruction.metrics import build_metrics, build_trackers
 from tactex.reconstruction.registry import LOSSES, LR_SCHEDULERS, MODELS, OPTIMIZERS
 from tactex.reconstruction.training import train
-from tactex.settings import TEST_SEED, VAL_SEED, get_settings
+from tactex.settings import TEST_SEED, VAL_SEED
+from tactex.training.checkpoints import resolve_checkpoint
 from tactex.training.manager import TrainManager as BaseTrainManager
 from tactex.training.wandb import WandBRun
 
@@ -42,7 +43,9 @@ class ModelManager(ModuleManager[ModelConfig]):
         model_config: ModelConfig = self.config
         checkpoint: dict | None = None
         if model_config.ckpt_path is not None:
-            ckpt_path: Path = self._resolve_checkpoint(model_config.ckpt_path)
+            ckpt_path: Path = resolve_checkpoint(
+                model_config.ckpt_path, kind="reconstruction"
+            )
             checkpoint: dict = torch.load(
                 f=ckpt_path, map_location="cpu", weights_only=False
             )
@@ -60,30 +63,6 @@ class ModelManager(ModuleManager[ModelConfig]):
         if checkpoint is not None:
             model.load_state_dict(checkpoint["model_state_dict"])
         return model
-
-    @staticmethod
-    def _resolve_checkpoint(path: str | Path) -> Path:
-        WANDB_PREFIX: str = "wandb://"
-        if isinstance(path, str) and path.startswith(WANDB_PREFIX):
-            import wandb
-
-            path, alias = path.removeprefix(WANDB_PREFIX).rsplit(":", maxsplit=1)
-            entity, project, run_id = path.split("/")
-            target: Path = (
-                get_settings().models_root / "wandb" / entity / project / run_id
-            )
-            wandb.Api().artifact(
-                f"{entity}/{project}/{Checkpointer.checkpoint_name(run_id, None)}:{alias}"
-            ).download(root=str(target))
-            return target / f"{alias}.pt"
-        path = Path(path)
-        if not path.is_absolute():
-            path = get_settings().models_root / path
-
-        if not path.exists():
-            raise FileNotFoundError(f"Checkpoint path does not exist: {path}")
-
-        return path
 
 
 class OptimizerManager(ModuleManager[OptimizerConfig]):
