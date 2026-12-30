@@ -70,3 +70,4 @@ RECONSTRUCTION_METRICS: dict[MetricName, PPOMetric] = {
 }
 
 EVAL_VIDEO_KEY = "eval/rollout"
+EVAL_SAMPLED_VIDEO_KEY = "eval/rollout_sampled"

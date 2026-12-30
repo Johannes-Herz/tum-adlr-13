@@ -3,13 +3,14 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 import torch
+import wandb
 from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 
-import wandb
 from tactex.reconstruction.callbacks import Checkpointer
 from tactex.rl.custom_ppo.trainer import PPOTrainer
 from tactex.rl.env import TactexEnv
-from tactex.rl.metrics import EVAL_VIDEO_KEY, PPOMetric
+from tactex.rl.metrics import EVAL_SAMPLED_VIDEO_KEY, EVAL_VIDEO_KEY, PPOMetric
+from tactex.settings import VAL_SEED
 from tactex.training.wandb import WandBRun
 
 
@@ -324,28 +325,44 @@ class PPOWandBVideoCallback(PPOCallback):
 
     @torch.inference_mode()
     def _log_video(self, trainer: PPOTrainer) -> None:
-        """Log an evaluation video using deterministic policy actions.
-
-        Args:
-            trainer: Trainer providing the actor and device.
-
-        Returns:
-            None.
-        """
-        env = self.eval_env
+        """Compare policy centers and sampled actions on the same validation grid."""
         was_training = trainer.actor.training
         trainer.actor.eval()
-        frames = []
         try:
-            obs, _ = env.reset(indices=np.zeros(env.num_envs, dtype=int))
-            for _ in range(env.max_rays):
-                angles = trainer.agent.sample_angles(obs, deterministic=True)
-                obs, *_ = env.step(env.action_mapper.from_custom_ppo_angles(angles))
-                frame = env.render()
-                if frame is not None:
-                    frames.append(frame)
+            rollout = trainer.completed_rollouts
+            steps = trainer.agent.step * trainer.num_envs
+            caption = f"Rollout {rollout} · {steps} environment steps"
+            videos = {}
+            # Video sampling must not advance the training RNG.
+            with torch.random.fork_rng():
+                torch.manual_seed(VAL_SEED)
+                for key, deterministic in (
+                    (EVAL_VIDEO_KEY, True),
+                    (EVAL_SAMPLED_VIDEO_KEY, False),
+                ):
+                    frames = self._record_episode(trainer, deterministic)
+                    if frames:
+                        video = np.stack(frames).transpose(0, 3, 1, 2)
+                        videos[key] = wandb.Video(
+                            video, fps=4, format="gif", caption=caption
+                        )
+            if videos:
+                self.run.run.log(
+                    {**videos, "eval/rollout_index": rollout, "eval/env_steps": steps}
+                )
         finally:
             trainer.actor.train(was_training)
-        if frames:
-            video = np.transpose(np.stack(frames), (0, 3, 1, 2))
-            self.run.run.log({EVAL_VIDEO_KEY: wandb.Video(video, fps=4, format="gif")})
+
+    def _record_episode(
+        self, trainer: PPOTrainer, deterministic: bool
+    ) -> list[np.ndarray]:
+        env = self.eval_env
+        obs, _ = env.reset(indices=np.zeros(env.num_envs, dtype=int))
+        frames = []
+        for _ in range(env.max_rays):
+            angles = trainer.agent.sample_angles(obs, deterministic=deterministic)
+            obs, *_ = env.step(env.action_mapper.from_custom_ppo_angles(angles))
+            frame = env.render()
+            if frame is not None:
+                frames.append(frame)
+        return frames
