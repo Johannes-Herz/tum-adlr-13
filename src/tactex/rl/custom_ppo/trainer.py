@@ -1,16 +1,11 @@
-import re
 from collections import deque
-from collections.abc import Iterator
-from pathlib import Path
 
 import numpy as np
 import torch
 from torch import Tensor, nn
 
-from tactex.paths import category_dir, res_dir, versioned_dir
 from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.metrics import build_metrics
-from tactex.reconstruction.unet import UNet
 from tactex.rl.config import CustomPPOConfig
 from tactex.rl.custom_ppo.buffer import RolloutMinibatch
 from tactex.rl.custom_ppo.ppo import PPOAgent
@@ -28,119 +23,6 @@ from tactex.rl.metrics import (
     PPOMetric,
 )
 from tactex.settings import VAL_SEED
-
-
-def _load_grid_split(
-    grids_path: Path, split_path: Path, split: str
-) -> tuple[np.ndarray, np.ndarray]:
-    grids = np.load(grids_path, mmap_mode="r")
-    if grids.ndim != 3 or grids.shape[1] != grids.shape[2]:
-        raise ValueError(f"{grids_path} must contain grids of shape (N, R, R).")
-    with np.load(split_path, allow_pickle=False) as splits:
-        indices = splits[split]
-    if (
-        indices.ndim != 1
-        or indices.dtype.kind not in "iu"
-        or not len(indices)
-        or np.any((indices < 0) | (indices >= len(grids)))
-    ):
-        raise ValueError(f"{split_path} does not contain valid {split} grid indices.")
-    return grids, indices
-
-
-def iter_grid_split(
-    unet_path: Path,
-    dataset_config: dict | None,
-    grids_override: Path | None,
-    *,
-    split: str,
-) -> Iterator[tuple[str, Path, np.ndarray, np.ndarray]]:
-    """Yield the original grids and selected split indices for each category."""
-    run_dir = unet_path.parent
-    if run_dir.name.startswith("checkpoints_"):
-        run_dir = run_dir.parent
-    elif run_dir.parent.name == "sweep":
-        run_dir = run_dir.parent.parent
-
-    if dataset_config is None:
-        # Older sweep checkpoints have no saved dataset config. Their run
-        # directory still encodes the dataset, just like a regular run.
-        version_dir = (
-            run_dir if re.fullmatch(r"v\d{3}", run_dir.name) else run_dir.parent
-        )
-        if not re.fullmatch(
-            r"res\d{3,}/v\d{3}", f"{version_dir.parent.name}/{version_dir.name}"
-        ):
-            if grids_override is not None:
-                paths = list((run_dir / "splits").glob("*/split_indices.npz"))
-                if len(paths) != 1:
-                    raise ValueError(
-                        f"Expected exactly one category in {run_dir / 'splits'}."
-                    )
-                grids, indices = _load_grid_split(grids_override, paths[0], split)
-                yield paths[0].parent.name, grids_override, grids, indices
-                return
-            raise ValueError(f"Cannot infer the dataset from {unet_path}.")
-        dataset_config = {
-            "source": version_dir.parents[2].name,
-            "categories": version_dir.parents[1].name.split("_"),
-            "resolution": int(version_dir.parent.name.removeprefix("res")),
-            "version": version_dir.name,
-        }
-
-    categories = (
-        dataset_config["categories"]
-        if "categories" in dataset_config
-        else [dataset_config["category"]]
-    )
-    if grids_override is not None and len(categories) != 1:
-        raise ValueError("--grids-path can only override a single-category model.")
-
-    for category in categories:
-        root = category_dir(dataset_config["source"], category, full_grid=True)
-        grid_dir = versioned_dir(
-            res_dir(root, dataset_config["resolution"]), dataset_config["version"]
-        )
-        grids_path = grids_override or grid_dir / "occupancy_grid.npy"
-        # Older runs saved their own splits. New datasets store them beside the grids.
-        split_path = run_dir / "splits" / category / "split_indices.npz"
-        if not split_path.exists():
-            split_path = grids_path.with_name("split_indices.npz")
-        grids, indices = _load_grid_split(grids_path, split_path, split)
-        yield category, grids_path, grids, indices
-
-
-def load_unet_checkpoint(unet_path: Path) -> dict:
-    checkpoint = torch.load(unet_path, map_location="cpu", weights_only=True)
-    if checkpoint.get("model_config") is None or "model_state_dict" not in checkpoint:
-        raise ValueError(f"{unet_path} must be a U-Net checkpoint such as best.pt.")
-    return checkpoint
-
-
-def _reconstruction_callback(checkpoint: dict, device: torch.device):
-    unet = UNet(**checkpoint["model_config"])
-    unet.load_state_dict(checkpoint["model_state_dict"])
-    unet.to(device).eval()
-
-    @torch.inference_mode()
-    def predict_occupancy(evidence: np.ndarray) -> np.ndarray:
-        # evidence: (B, 3, H, W), Kanäle [occupied, free, unknown]
-        x = torch.as_tensor(evidence, dtype=torch.float32, device=device)
-        logits = unet(x)  # (B, 1, H, W)
-
-        # Batch-Achse behalten, den einzelnen Ausgabekanal entfernen.
-        return logits[:, 0].sigmoid().cpu().numpy()  # (B, H, W)
-
-    return predict_occupancy
-
-
-def make_reconstruction_callback(
-    unet_path: Path, device: torch.device, *, checkpoint: dict | None = None
-):
-    if checkpoint is None:
-        checkpoint = load_unet_checkpoint(unet_path.expanduser())
-    return _reconstruction_callback(checkpoint, device)
-
 
 _reconstruction_loss_fn = BCEDiceLoss()
 
