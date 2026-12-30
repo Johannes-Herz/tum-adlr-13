@@ -326,7 +326,9 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         resolution: int = cfg.data.resolution
 
         reward_function: RewardFunction = RewardManager(config=cfg.reward).build()
-        observation_mapper: ObservationMapper = ObservationMapper(resolution)
+        observation_mapper = ObservationMapper(
+            resolution, include_progress=cfg.include_progress
+        )
         action_mapper: ActionMapper = ActionManager(config=cfg.action).build(
             resolution=resolution
         )

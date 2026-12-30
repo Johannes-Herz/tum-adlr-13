@@ -60,8 +60,8 @@ algorithm:
   gae_lambda: 0.95
 
   # Policy inputs
-  actor_observation_keys: [traversal_grids, predictions, uncertainties]
-  critic_observation_keys: [traversal_grids, predictions, uncertainties]
+  actor_observation_keys: [traversal_grids, predictions, uncertainties, progress]
+  critic_observation_keys: [traversal_grids, predictions, uncertainties, progress]
 
 wandb:
   entity: tum-adlr-13

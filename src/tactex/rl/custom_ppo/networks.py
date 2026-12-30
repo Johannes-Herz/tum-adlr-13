@@ -12,7 +12,7 @@ from tactex.rl.observation import Observation
 
 class PolicyInput(NamedTuple):
     grids: Tensor  # (batch, channels, height, width)
-    progress: Tensor  # (batch, 1)
+    progress: Tensor  # (batch, 1), or (batch, 0) when disabled
 
 
 class ActorNetwork(nn.Module):
@@ -25,6 +25,7 @@ class ActorNetwork(nn.Module):
     ):
         super().__init__()
 
+        self.use_progress = "progress" in observation_keys
         self.observation_keys = [k for k in observation_keys if k != "progress"]
         self.in_channels = sum(
             observation_space[k].shape[0] for k in self.observation_keys
@@ -42,7 +43,7 @@ class ActorNetwork(nn.Module):
             nn.Flatten(),
         )
         self.head = nn.Sequential(
-            nn.Linear(32 * 8 * 8 + 1, 256),
+            nn.Linear(32 * 8 * 8 + int(self.use_progress), 256),
             nn.ReLU(),
             nn.Linear(256, 64),
             nn.ReLU(),
@@ -62,7 +63,9 @@ class ActorNetwork(nn.Module):
         grids = np.concatenate([obs[key] for key in self.observation_keys], axis=1)
         return PolicyInput(
             torch.as_tensor(grids, dtype=torch.float32, device=device),
-            torch.as_tensor(obs["progress"], dtype=torch.float32, device=device),
+            torch.as_tensor(obs["progress"], dtype=torch.float32, device=device)
+            if "progress" in obs
+            else torch.empty((len(grids), 0), device=device),
         )
 
     def forward(self, observation: PolicyInput) -> Independent:
@@ -74,7 +77,8 @@ class ActorNetwork(nn.Module):
         """
         # input is (B, C=3, H, W) network out ((B, 4))
         features = self.cnn(observation.grids)
-        features = torch.cat((features, observation.progress), dim=1)
+        if self.use_progress:
+            features = torch.cat((features, observation.progress), dim=1)
         mu, kappa = self.head(features).chunk(2, dim=-1)
         kappa = F.softplus(kappa) + 1e-4
         angle_distribution = VonMises(mu, kappa)
@@ -93,6 +97,7 @@ class CriticNetwork(nn.Module):
     ):
         super().__init__()
 
+        self.use_progress = "progress" in observation_keys
         self.observation_keys = [k for k in observation_keys if k != "progress"]
         self.in_channels = sum(
             observation_space[k].shape[0] for k in self.observation_keys
@@ -109,7 +114,7 @@ class CriticNetwork(nn.Module):
             nn.Flatten(),
         )
         self.head = nn.Sequential(
-            nn.Linear(32 * 8 * 8 + 1, 256),
+            nn.Linear(32 * 8 * 8 + int(self.use_progress), 256),
             nn.ReLU(),
             nn.Linear(256, 64),
             nn.ReLU(),
@@ -120,5 +125,6 @@ class CriticNetwork(nn.Module):
 
     def forward(self, observation: PolicyInput) -> Tensor:
         features = self.cnn(observation.grids)
-        features = torch.cat((features, observation.progress), dim=1)
+        if self.use_progress:
+            features = torch.cat((features, observation.progress), dim=1)
         return self.head(features).squeeze(-1)

@@ -185,6 +185,18 @@ class TrainConfig(BaseTrainConfig):
     def is_sb3(self) -> bool:
         return self.algorithm.type.startswith("sb3.")
 
+    @property
+    def include_progress(self) -> bool:
+        """SB3 always uses progress. Custom PPO shares the space across both networks."""
+        cfg = self.algorithm
+        if not isinstance(cfg, CustomPPOConfig):
+            return True
+
+        return (
+            "progress" in cfg.actor_observation_keys
+            or "progress" in cfg.critic_observation_keys
+        )
+
     @model_validator(mode="after")
     def _validate_custom_ppo(self) -> Self:
         if not isinstance(self.algorithm, CustomPPOConfig):
