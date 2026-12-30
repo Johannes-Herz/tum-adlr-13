@@ -1,0 +1,9 @@
+categories:
+  - "03790512"
+resolution: 64
+samples_per_object: 40
+scale_range: [0.6, 1.0]
+padding: 2
+max_objects: 250
+split_ratios: [0.8, 0.1, 0.1]
+seed: 42

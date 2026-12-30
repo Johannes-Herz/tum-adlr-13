@@ -2,7 +2,6 @@
 
 import argparse
 from itertools import count
-from math import tau
 from pathlib import Path
 from typing import Literal
 
@@ -16,6 +15,8 @@ from tactex.data.split import load_grid_metadata
 from tactex.reconstruction.data import OccupancyGridDataset
 from tactex.rl.actions import Action
 from tactex.rl.config import PolicyConfig, TrainConfig
+from tactex.rl.custom_ppo.networks import ActorNetwork
+from tactex.rl.custom_ppo.utils import actor_checkpoint, grid_iou
 from tactex.rl.env import TactexEnv
 from tactex.rl.manager import (
     ActionManager,
@@ -25,10 +26,8 @@ from tactex.rl.manager import (
     ReconstructorManager,
     RewardManager,
 )
-from tactex.rl.networks import ActorNetwork
 from tactex.rl.observation import Observation, ObservationMapper
 from tactex.rl.policy import TactexPolicy
-from tactex.rl.utils import actor_checkpoint, grid_iou
 from tactex.settings import get_settings
 from tactex.visualization.policies import (
     PolicyResult,
@@ -79,16 +78,13 @@ class CustomPPOPolicy(TactexPolicy):
             env.single_observation_space, cfg.ppo.actor_observation_keys
         )
         checkpoint = torch.load(actor_path, map_location="cpu", weights_only=True)
-        self.actor.load_state_dict(checkpoint["model_state_dict"])
+        self.actor.load_checkpoint(checkpoint)
         self.actor.to(self.device).eval()
 
     def act(self, observation: Observation, deterministic: bool = False) -> Action:
-        grids = np.concatenate(
-            [observation[k] for k in self.actor.observation_keys], axis=1
-        )
-        distribution = self.actor(torch.as_tensor(grids, device=self.device))
-        angles = distribution.base_dist.loc if deterministic else distribution.sample()
-        return self.action_mapper.from_angles(angles.remainder(tau).cpu().numpy())
+        inputs = self.actor.prepare(observation, self.device)
+        angles = self.actor.predict_angles(inputs, deterministic=deterministic)
+        return self.action_mapper.from_angles(angles.cpu().numpy())
 
     def reset(self) -> None:
         pass

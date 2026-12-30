@@ -1,6 +1,6 @@
 # null uses the configured data_root from Settings (.env/environment).
 data_root: null
-category: "03797390"
+category: "04225987"
 
 # null uses <data_root>/extracted/shapenet.
 extracted_dir: null
@@ -9,7 +9,7 @@ max_objects: 15
 all_objects: true
 
 grid_size: 64
-samples_per_object: 23
+samples_per_object: 66
 
 seed: 42
 scale_range: [0.6, 1.0]

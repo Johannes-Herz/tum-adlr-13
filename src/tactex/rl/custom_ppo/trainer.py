@@ -1,33 +1,33 @@
 import re
-import time
 from collections import deque
 from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
 import torch
-from stable_baselines3.common.logger import Logger
 from torch import Tensor, nn
-from tqdm import tqdm
 
-import wandb
 from tactex.paths import category_dir, res_dir, versioned_dir
 from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.metrics import build_metrics
 from tactex.reconstruction.unet import UNet
-from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
-from tactex.rl.config import TrainConfig
-from tactex.rl.env import TactexEnv
-from tactex.rl.networks import ActorNetwork, CriticNetwork
-from tactex.rl.ppo import PPOAgent
-from tactex.rl.ppo_objectives import (
+from tactex.rl.config import CustomPPOConfig
+from tactex.rl.custom_ppo.buffer import RolloutMinibatch
+from tactex.rl.custom_ppo.ppo import PPOAgent
+from tactex.rl.custom_ppo.ppo_objectives import (
     calc_clipped_surrogated_objective,
     calc_value_func_loss,
     calc_von_mises_entropy,
 )
-from tactex.rl.training import create_optimizer
-from tactex.rl.utils import grid_iou
-from tactex.settings import VAL_SEED, get_settings
+from tactex.rl.custom_ppo.utils import grid_iou
+from tactex.rl.env import TactexEnv
+from tactex.rl.metrics import (
+    RECONSTRUCTION_METRICS,
+    ROLLOUT_IOU_BY_RAY_COUNT,
+    VAL_IOU_BY_RAY_COUNT,
+    PPOMetric,
+)
+from tactex.settings import VAL_SEED
 
 
 def _load_grid_split(
@@ -102,10 +102,11 @@ def iter_grid_split(
             res_dir(root, dataset_config["resolution"]), dataset_config["version"]
         )
         grids_path = grids_override or grid_dir / "occupancy_grid.npy"
-        split_dir = run_dir / "splits" / category
-        grids, indices = _load_grid_split(
-            grids_path, split_dir / "split_indices.npz", split
-        )
+        # Older runs saved their own splits. New datasets store them beside the grids.
+        split_path = run_dir / "splits" / category / "split_indices.npz"
+        if not split_path.exists():
+            split_path = grids_path.with_name("split_indices.npz")
+        grids, indices = _load_grid_split(grids_path, split_path, split)
         yield category, grids_path, grids, indices
 
 
@@ -149,76 +150,39 @@ def loss_from_probabilities(probabilities: Tensor, targets: Tensor) -> Tensor:
 
 
 class PPOTrainer:
-    def __init__(self, config: TrainConfig, envs: TactexEnv, eval_env: TactexEnv):
+    def __init__(
+        self,
+        config: CustomPPOConfig,
+        agent: PPOAgent,
+        optimizer: torch.optim.Optimizer,
+        lr_scheduler: torch.optim.lr_scheduler.LRScheduler,
+    ):
         self.config = config
-        self.envs = envs
-        self.eval_env = eval_env
-        # self.run_name = (
-        #     f"{config.wandb.project}_seed{config.seed}_{time.strftime('%Y%m%d_%H%M%S')}"
-        # )
-
-        self.device = torch.device(config.device)
-
-        self.reconstruction_metrics = build_metrics(
-            loss_fn=loss_from_probabilities, threshold=0.5
-        ).to(self.device)
-
+        self.agent = agent
+        self.actor = agent.actor
+        self.critic = agent.critic
+        self.buffer = agent.buffer
+        self.envs = agent.envs
+        self.device = agent.device
+        self.optimizer = optimizer
+        self.lr_scheduler = lr_scheduler
         self.num_envs = self.envs.num_envs
-
-        # self.action_shape = self.envs.single_action_space.shape
-
-        self.observation_space = self.envs.single_observation_space
-        actor_observation_keys = config.algorithm.actor_observation_keys
-        critic_observation_keys = config.algorithm.critic_observation_keys
-
-        self.batch_size = config.env.num_envs * config.algorithm.n_steps
-
-        self.num_steps_per_rollout = config.algorithm.n_steps
-
+        self.num_steps_per_rollout = config.n_steps
+        self.batch_size = self.num_envs * config.n_steps
+        self.completed_rollouts = 0
+        self.best_iou = -float("inf")
+        self.reconstruction_metrics = build_metrics(
+            loss_fn=loss_from_probabilities,
+            threshold=0.5,
+            metrics=list(RECONSTRUCTION_METRICS),
+        ).to(self.device)
         self.episode_returns = np.zeros(self.num_envs, dtype=np.float64)
         self.episode_lengths = np.zeros(self.num_envs, dtype=np.int64)
         self.recent_returns: deque[float] = deque(maxlen=100)
         self.recent_lengths: deque[int] = deque(maxlen=100)
 
-        self.actor = ActorNetwork(
-            observation_space=self.observation_space,
-            observation_keys=actor_observation_keys,
-        ).to(self.device)
-        self.critic = CriticNetwork(
-            observation_space=self.observation_space,
-            observation_keys=critic_observation_keys,
-        ).to(self.device)
-
-        self.optimizer, self.lr_scheduler = create_optimizer(
-            actor=self.actor,
-            critic=self.critic,
-            num_rollouts=config.algorithm.num_rollouts,
-            initial_lr=config.algorithm.learning_rate,
-            end_lr=config.algorithm.end_lr,
-        )
-
-        if self.batch_size % config.algorithm.num_minibatches != 0:
-            raise ValueError(
-                f"Batch size {self.batch_size} is not divisible by number of minibatches {config.algorithm.num_minibatches}"
-            )
-        self.buffer = RolloutBuffer(
-            num_envs=self.num_envs,
-            batch_size=self.batch_size,
-            minibatch_size=self.batch_size // config.algorithm.num_minibatches,
-            epochs_per_rollout=config.algorithm.epochs_per_rollout,
-            rng=torch.Generator(device=self.device).manual_seed(config.seed),
-        )
-
-        self.agent = PPOAgent(
-            actor=self.actor,
-            critic=self.critic,
-            buffer=self.buffer,
-            envs=self.envs,
-            device=self.device,
-        )
-
     @torch.no_grad()
-    def rollout_phase(self) -> dict[str, float]:
+    def rollout_phase(self) -> dict[PPOMetric, float]:
         """
         Rollout phase: Collects new experiences from the environment and stores them in the buffer.
         Returns:
@@ -227,7 +191,9 @@ class PPOTrainer:
         self.reconstruction_metrics.reset()
         step_ious: list[np.ndarray] = []
         final_ious: list[np.ndarray] = []
-        ious_by_ray_count: dict[int, list[np.ndarray]] = {5: [], 10: []}
+        ious_by_ray_count: dict[int, list[np.ndarray]] = {
+            count: [] for count in ROLLOUT_IOU_BY_RAY_COUNT
+        }
         contact_hits = 0
         for _ in range(self.num_steps_per_rollout):
             infos = self.agent.step_env()
@@ -253,29 +219,36 @@ class PPOTrainer:
             )
 
         metrics = {
-            "rollout/iou_mean": float(np.concatenate(step_ious).mean()),
-            "rollout/contact_hit_rate": contact_hits / self.batch_size,
+            PPOMetric.ROLLOUT_IOU_MEAN: float(np.concatenate(step_ious).mean()),
+            PPOMetric.ROLLOUT_CONTACT_HIT_RATE: contact_hits / self.batch_size,
         }
         for ray_count, ious in ious_by_ray_count.items():
             if ious:
-                metrics[f"rollout/iou_after_{ray_count}_rays"] = float(
+                metrics[ROLLOUT_IOU_BY_RAY_COUNT[ray_count]] = float(
                     np.concatenate(ious).mean()
                 )
         if final_ious:
             episode_ious = np.concatenate(final_ious)
-            metrics["rollout/final_iou_mean"] = float(episode_ious.mean())
-            metrics["rollout/final_iou_std"] = float(episode_ious.std())
+            metrics[PPOMetric.ROLLOUT_FINAL_IOU_MEAN] = float(episode_ious.mean())
+            metrics[PPOMetric.ROLLOUT_FINAL_IOU_STD] = float(episode_ious.std())
             metrics.update(
                 {
-                    f"train/{name}": value.item()
+                    RECONSTRUCTION_METRICS[name]: value.item()
                     for name, value in self.reconstruction_metrics.compute().items()
                 }
             )
         return metrics
 
     @torch.inference_mode()
-    def validation_phase(self) -> dict[str, float]:
-        eval_env = self.eval_env
+    def validation_phase(self, eval_env: TactexEnv) -> dict[PPOMetric, float]:
+        """Evaluate the policy on the validation split.
+
+        Args:
+            eval_env: Evaluation environment.
+
+        Returns:
+            Mean IoU over all rays and at selected ray counts.
+        """
         indices = np.arange(len(eval_env.dataset))
         if not len(indices):
             raise ValueError("Empty validation split.")
@@ -292,7 +265,7 @@ class PPOTrainer:
                     for step in range(eval_env.max_rays):
                         angles = self.agent.sample_angles(obs)
                         obs, *_ = eval_env.step(
-                            eval_env.action_mapper.from_angles(angles)
+                            eval_env.action_mapper.from_custom_ppo_angles(angles)
                         )
                         iou[step] += grid_iou(
                             obs["predictions"][:, 0], eval_env.state.occupancy_grids
@@ -301,15 +274,15 @@ class PPOTrainer:
             self.actor.train(was_training)
         iou /= len(indices)
         metrics = {
-            "val/iou_mean": float(iou.mean()),
-            "val/final_iou_mean": float(iou[-1]),
+            PPOMetric.VAL_IOU_MEAN: float(iou.mean()),
+            PPOMetric.VAL_FINAL_IOU_MEAN: float(iou[-1]),
         }
-        for step in (5, 10):
+        for step, key in VAL_IOU_BY_RAY_COUNT.items():
             if step <= eval_env.max_rays:
-                metrics[f"val/iou_after_{step}_rays"] = float(iou[step - 1])
+                metrics[key] = float(iou[step - 1])
         return metrics
 
-    def collect_episode_metrics(self) -> dict[str, float]:
+    def collect_episode_metrics(self) -> dict[PPOMetric, float]:
         rewards = torch.stack(self.buffer.rewards).cpu().numpy()
         dones = torch.stack(self.buffer.dones).cpu().numpy()
 
@@ -326,25 +299,25 @@ class PPOTrainer:
             return {}
 
         return {
-            "rollout/episode_return_mean": float(np.mean(self.recent_returns)),
-            "rollout/episode_return_std": float(np.std(self.recent_returns)),
-            "rollout/ep_len_mean": float(np.mean(self.recent_lengths)),
+            PPOMetric.ROLLOUT_EPISODE_RETURN_MEAN: float(np.mean(self.recent_returns)),
+            PPOMetric.ROLLOUT_EPISODE_RETURN_STD: float(np.std(self.recent_returns)),
+            PPOMetric.ROLLOUT_EP_LEN_MEAN: float(np.mean(self.recent_lengths)),
         }
 
     def compute_ppo_objectives(
         self, minibatch: RolloutMinibatch
-    ) -> tuple[Tensor, dict[str, Tensor]]:
+    ) -> tuple[Tensor, dict[PPOMetric, Tensor]]:
         angle_distribution = self.agent.actor(minibatch.observations)
         values = self.agent.critic(minibatch.observations)
         log_ratio = angle_distribution.log_prob(minibatch.actions) - minibatch.log_probs
         ratio = log_ratio.exp()
-        clip_eps = self.config.algorithm.clip_eps
+        clip_eps = self.config.clip_eps
 
         clipped_surrogate_objective = calc_clipped_surrogated_objective(
             ratio=ratio,
             minibatch_advantages=minibatch.advantages,
             clip_eps=clip_eps,
-            eps=self.config.algorithm.eps,
+            eps=self.config.eps,
         )
 
         critic_loss = calc_value_func_loss(
@@ -352,9 +325,9 @@ class PPOTrainer:
             minibatch_returns=minibatch.returns,
             vf_coeff=1.0,
         )
-        value_func_loss = self.config.algorithm.vf_coeff * critic_loss
+        value_func_loss = self.config.vf_coeff * critic_loss
         entropy = calc_von_mises_entropy(angle_distribution)
-        entropy_bonus = self.config.algorithm.ent_coef * entropy
+        entropy_bonus = self.config.ent_coef * entropy
 
         total_objective = clipped_surrogate_objective - value_func_loss + entropy_bonus
 
@@ -363,18 +336,18 @@ class PPOTrainer:
             clip_fraction = ((ratio - 1).abs() > clip_eps).float().mean()
 
         return total_objective, {
-            "train/actor_loss": -clipped_surrogate_objective.detach(),
-            "train/critic_loss": critic_loss.detach(),
-            "train/entropy": entropy.detach(),
-            "train/approx_kl": approx_kl,
-            "train/clip_fraction": clip_fraction,
-            "train/total_objective": total_objective.detach(),
-            "train/value_func_loss": value_func_loss.detach(),
-            "train/entropy_bonus": entropy_bonus.detach(),
-            "train/advantage_mean": minibatch.advantages.mean().detach(),
+            PPOMetric.TRAIN_ACTOR_LOSS: -clipped_surrogate_objective.detach(),
+            PPOMetric.TRAIN_CRITIC_LOSS: critic_loss.detach(),
+            PPOMetric.TRAIN_ENTROPY: entropy.detach(),
+            PPOMetric.TRAIN_APPROX_KL: approx_kl,
+            PPOMetric.TRAIN_CLIP_FRACTION: clip_fraction,
+            PPOMetric.TRAIN_TOTAL_OBJECTIVE: total_objective.detach(),
+            PPOMetric.TRAIN_VALUE_FUNC_LOSS: value_func_loss.detach(),
+            PPOMetric.TRAIN_ENTROPY_BONUS: entropy_bonus.detach(),
+            PPOMetric.TRAIN_ADVANTAGE_MEAN: minibatch.advantages.mean().detach(),
         }
 
-    def learning_phase(self) -> dict[str, float]:
+    def learning_phase(self) -> dict[PPOMetric, float]:
         """
         Learning phase: Updates the policy and value networks using the experiences stored in the buffer.
             - Generates minibatches from buffer
@@ -384,8 +357,8 @@ class PPOTrainer:
         """
 
         minibatches = self.agent.get_minibatches(
-            gamma=self.config.algorithm.gamma,
-            gae_lambda=self.config.algorithm.gae_lambda,
+            gamma=self.config.gamma,
+            gae_lambda=self.config.gae_lambda,
         )
         minibatch_metrics = []
         for minibatch in minibatches:
@@ -395,19 +368,19 @@ class PPOTrainer:
             nn.utils.clip_grad_norm_(
                 list(self.agent.actor.parameters())
                 + list(self.agent.critic.parameters()),
-                max_norm=self.config.algorithm.max_grad_norm,
+                max_norm=self.config.max_grad_norm,
             )
             self.optimizer.step()
             self.optimizer.zero_grad()
         self.lr_scheduler.step()
 
-        num_minibatches = self.config.algorithm.num_minibatches
+        num_minibatches = self.config.num_minibatches
         last_epoch_metrics = minibatch_metrics[-num_minibatches:]
         metrics = {}
         for name in minibatch_metrics[0]:
             batches = (
                 last_epoch_metrics
-                if name in ("train/approx_kl", "train/clip_fraction")
+                if name in (PPOMetric.TRAIN_APPROX_KL, PPOMetric.TRAIN_CLIP_FRACTION)
                 else minibatch_metrics
             )
             metrics[name] = (
@@ -420,83 +393,55 @@ class PPOTrainer:
         advantages = torch.cat([batch.advantages for batch in first_epoch])
         return_variance = returns.var(correction=0).item()
         if return_variance > 0:
-            metrics["train/explained_variance"] = (
+            metrics[PPOMetric.TRAIN_EXPLAINED_VARIANCE] = (
                 1.0 - advantages.var(correction=0).item() / return_variance
             )
         return metrics
 
-    def train(
-        self, wandb_run: wandb.Run | None = None, logger: Logger | None = None
-    ) -> None:
-        """Collect a rollout and update the policy once per training iteration."""
-
-        run = wandb_run
-
-        start_time = time.perf_counter()
-        start_step = self.agent.step
-
-        num_rollouts = self.config.algorithm.num_rollouts
-        val_every = self.config.algorithm.val_every
-        best_iou = -1.0
-        best_state = None
-        progress_bar = tqdm(
-            range(1, num_rollouts + 1), desc="PPO training", unit="rollout"
+    def train_rollout(self) -> dict[PPOMetric, float]:
+        """Collect one rollout and update the policy, returning metrics to the manager."""
+        metrics = self.rollout_phase()
+        metrics.update(self.collect_episode_metrics())
+        metrics[PPOMetric.ROLLOUT_REWARD_MEAN] = (
+            torch.stack(self.buffer.rewards).mean().item()
         )
-        for rollout in progress_bar:
-            rollout_metrics = self.rollout_phase()
-            episode_metrics = self.collect_episode_metrics()
-            episode_metrics["rollout/reward_mean"] = (
-                torch.stack(self.buffer.rewards).mean().item()
+        metrics[PPOMetric.TRAIN_LEARNING_RATE] = self.optimizer.param_groups[0]["lr"]
+        metrics[PPOMetric.TRAIN_CLIP_RANGE] = self.config.clip_eps
+        metrics.update(self.learning_phase())
+        self.completed_rollouts += 1
+        return metrics
+
+    def state_dict(self) -> dict:
+        """Include the sample convention alongside the actor weights for inference."""
+        return {
+            "actor_state_dict": self.actor.state_dict(),
+            "in_channels": self.actor.in_channels,
+            "sample_space": self.envs.action_mapper.sample_space,
+            "critic_state_dict": self.critic.state_dict(),
+            "optimizer_state_dict": self.optimizer.state_dict(),
+            "scheduler_state_dict": self.lr_scheduler.state_dict(),
+            "completed_rollouts": self.completed_rollouts,
+            "agent_step": self.agent.step,
+            "num_envs": self.num_envs,
+            "best_iou": self.best_iou,
+            "algorithm_config": self.config.model_dump(mode="json"),
+            "buffer_rng_state": self.buffer.rng.get_state(),
+        }
+
+    def load_state_dict(self, checkpoint: dict) -> None:
+        """Restore training state; collection starts with freshly reset environments."""
+        if checkpoint.get("num_envs", self.num_envs) != self.num_envs:
+            raise ValueError(
+                "Resuming a training checkpoint requires the same num_envs."
             )
-
-            num_timesteps = self.agent.step * self.num_envs
-            collected_steps = (self.agent.step - start_step) * self.num_envs
-            fps = int(collected_steps / (time.perf_counter() - start_time))
-
-            # Diese LR wird für das anstehende Update verwendet.
-            learning_rate = self.optimizer.param_groups[0]["lr"]
-            learning_metrics = self.learning_phase()
-            if val_every and (rollout % val_every == 0 or rollout == num_rollouts):
-                rollout_metrics.update(self.validation_phase())
-                score = rollout_metrics["val/final_iou_mean"]
-                if score > best_iou:
-                    best_iou = score
-                    best_state = {
-                        key: value.to("cpu", copy=True)
-                        for key, value in self.actor.state_dict().items()
-                    }
-
-            progress_bar.set_postfix(
-                steps=num_timesteps,
-                fps=fps,
-                learning_rate=f"{learning_rate:.6f}",
-            )
-
-            if logger is not None:
-                logger.record("time/fps", fps)
-                logger.record("train/learning_rate", learning_rate)
-                logger.record("train/clip_range", self.config.algorithm.clip_eps)
-
-                for metrics in (rollout_metrics, episode_metrics, learning_metrics):
-                    for name, value in metrics.items():
-                        logger.record(name, value)
-
-                logger.dump(step=num_timesteps)
-
-        run_name = (run.name if run is not None else None) or self.config.name
-        actor_dir = get_settings().models_root / "ppo_custom" / run_name
-        actor_dir.mkdir(parents=True, exist_ok=True)
-        actor_path = actor_dir / (
-            "best.pt" if best_state is not None else "ppo_actor.pt"
-        )
-        torch.save(
-            {
-                "model_state_dict": best_state or self.actor.state_dict(),
-                "in_channels": self.actor.in_channels,
-            },
-            actor_path,
-        )
-        if run is not None:
-            artifact = wandb.Artifact(f"ppo-actor-{run.id}", type="model")
-            artifact.add_file(str(actor_path))
-            run.log_artifact(artifact, aliases=["latest"])
+        self.actor.load_state_dict(checkpoint["actor_state_dict"])
+        # Actor-only checkpoints initialize a new training run.
+        if "critic_state_dict" not in checkpoint:
+            return
+        self.critic.load_state_dict(checkpoint["critic_state_dict"])
+        self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+        self.lr_scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+        self.completed_rollouts = checkpoint["completed_rollouts"]
+        self.agent.step = checkpoint["agent_step"]
+        self.best_iou = checkpoint["best_iou"]
+        self.buffer.rng.set_state(checkpoint["buffer_rng_state"].cpu())

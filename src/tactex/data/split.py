@@ -1,5 +1,4 @@
-"""Split and helper functions to load dataset for train, validation, and test, from a single
-occupancy grid dataset, based on split indices saved during reconstrcution network training."""
+"""Create and load object-level splits for occupancy grid datasets."""
 
 import json
 from pathlib import Path

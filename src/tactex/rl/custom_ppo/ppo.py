@@ -5,11 +5,11 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from tactex.rl.buffer import RolloutBuffer, RolloutMinibatch
+from tactex.rl.custom_ppo.buffer import RolloutBuffer, RolloutMinibatch
+from tactex.rl.custom_ppo.networks import ActorNetwork, CriticNetwork, PolicyInput
+from tactex.rl.custom_ppo.utils import grid_iou
 from tactex.rl.env import TactexEnv
-from tactex.rl.networks import ActorNetwork, CriticNetwork
 from tactex.rl.observation import Observation
-from tactex.rl.utils import grid_iou
 
 
 class PPOAgent:
@@ -26,27 +26,19 @@ class PPOAgent:
 
         self.actor = actor.to(self.device)
         self.critic = critic.to(self.device)
-        self.observation_keys = (
-            self.actor.observation_keys
-        )  # Assuming both actor and critic use the same keys
+        if actor.observation_keys != critic.observation_keys:
+            raise ValueError("Actor and critic must share the same grid channels.")
         self.buffer = buffer
         self.envs = envs
 
         self.step = 0
 
         observations, _ = self.envs.reset()
-        self.next_observations = self._observations_to_tensor(observations)
-
-    def _observations_to_tensor(self, observations: Observation) -> Tensor:
-        grids = np.concatenate(
-            [observations[key] for key in self.observation_keys],
-            axis=1,
-        )
-        return torch.as_tensor(grids, dtype=torch.float32, device=self.device)
+        self.next_observations = self.actor.prepare(observations, self.device)
 
     @torch.no_grad()
     def choose_action(
-        self, observations: Float[Tensor, " num_envs *observations_shape"]
+        self, observations: PolicyInput
     ) -> tuple[
         Float[Tensor, " num_envs 2"],
         Float[Tensor, " num_envs"],
@@ -66,14 +58,19 @@ class PPOAgent:
         log_probs = angle_distribution.log_prob(
             actions
         )  # Joint log probability of both angles (one action)
-
         values = self.critic(observations)
 
         return actions, log_probs, values
 
-    def sample_angles(self, observations: Observation) -> np.ndarray:
-        distribution = self.actor(self._observations_to_tensor(observations))
-        return distribution.sample().remainder(math.tau).cpu().numpy()
+    @torch.no_grad()
+    def sample_angles(
+        self, observations: Observation, deterministic: bool = False
+    ) -> np.ndarray:
+        """Return circular policy samples for the environment's action mapper."""
+        inputs = self.actor.prepare(observations, self.device)
+        distribution = self.actor(inputs)
+        angles = distribution.base_dist.loc if deterministic else distribution.sample()
+        return angles.cpu().numpy()
 
     def step_env(self) -> dict:
         """
@@ -82,7 +79,10 @@ class PPOAgent:
         observations = self.next_observations
         actions, log_probs, values = self.choose_action(observations)
 
-        env_action = self.envs.action_mapper.from_angles(actions.cpu().numpy())
+        # PPO stores the original sample so log_prob uses the same coordinates.
+        env_action = self.envs.action_mapper.from_custom_ppo_angles(
+            actions.cpu().numpy()
+        )
 
         # Step the environment
         next_observations, rewards, terminateds, truncateds, infos = self.envs.step(
@@ -121,9 +121,7 @@ class PPOAgent:
             # Reset the environment, all envs have same episode length
             next_observations, _ = self.envs.reset()
 
-        # Save only observations that are needed for current PPO config as a tensor
-        next_observations = self._observations_to_tensor(next_observations)
-        self.next_observations = next_observations
+        self.next_observations = self.actor.prepare(next_observations, self.device)
 
         self.step += 1
 

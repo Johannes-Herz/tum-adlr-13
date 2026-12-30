@@ -1,19 +1,28 @@
+import time
 from pathlib import Path
 from typing import Any, Literal
 
 import torch
 from stable_baselines3.common.base_class import BaseAlgorithm
-from stable_baselines3.common.callbacks import EvalCallback
+from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 from stable_baselines3.common.utils import configure_logger
 from stable_baselines3.common.vec_env import VecEnv, VecMonitor
 from torch.utils.data import ConcatDataset
+from tqdm import tqdm
 
 from tactex.configs.data import DataConfig as BaseDataConfig
 from tactex.data.datasets import build_dataset
 from tactex.manager import ModuleManager
 from tactex.reconstruction.manager import ModelManager
 from tactex.rl.actions import ActionMapper
-from tactex.rl.callbacks import SB3Checkpointer, SB3WandBVideoCallback
+from tactex.rl.callbacks import (
+    PPOCallback,
+    PPOCheckpointer,
+    PPOEvalCallback,
+    PPOWandBVideoCallback,
+    SB3Checkpointer,
+    SB3WandBVideoCallback,
+)
 from tactex.rl.config import (
     ActionConfig,
     AlgorithmConfig,
@@ -24,7 +33,13 @@ from tactex.rl.config import (
     TrainConfig,
     _RewardTermBase,
 )
+from tactex.rl.custom_ppo.buffer import RolloutBuffer
+from tactex.rl.custom_ppo.networks import ActorNetwork, CriticNetwork
+from tactex.rl.custom_ppo.ppo import PPOAgent
+from tactex.rl.custom_ppo.trainer import PPOTrainer
+from tactex.rl.custom_ppo.training import create_optimizer
 from tactex.rl.env import TactexEnv
+from tactex.rl.metrics import PPOMetric
 from tactex.rl.observation import ObservationMapper
 from tactex.rl.registry import (
     ACTION_MAPPERS,
@@ -35,7 +50,7 @@ from tactex.rl.registry import (
 from tactex.rl.rewards import RewardFunction, WeightedSumRewardFunction
 from tactex.rl.sb3 import TactexSB3Wrapper
 from tactex.rl.trainer import PPOTrainer
-from tactex.settings import VAL_SEED
+from tactex.settings import VAL_SEED, get_settings
 from tactex.training.checkpoints import resolve_checkpoint
 from tactex.training.manager import TrainManager as BaseTrainManager
 from tactex.training.wandb import WandBRun
@@ -105,12 +120,12 @@ class EnvManager(ModuleManager[EnvConfig]):
 class AlgorithmManager(ModuleManager[AlgorithmConfig]):
     def build(
         self,
-        env: VecEnv,
+        env: TactexEnv | VecEnv,
         device: torch.device,
         seed: int,
-    ) -> BaseAlgorithm | None:
+    ) -> BaseAlgorithm | PPOTrainer:
         if isinstance(self.config, CustomPPOConfig):
-            return None
+            return self._build_custom_ppo(env, device, seed)
 
         cls: type[BaseAlgorithm] = SB3_ALGORITHMS[self.config.type]
         if self.config.ckpt_path is not None:
@@ -145,13 +160,53 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
 
     def _build_custom_ppo(
         self,
-        env: TactexEnv | VecEnv,
+        env: TactexEnv,
         device: torch.device,
-        seed: int | None = None,
+        seed: int,
     ) -> PPOTrainer:
-        raise NotImplementedError(
-            "Custom PPO is built by PPOTrainer, not by AlgorithmManager. Implement here if you want to build a custom PPO trainer using AlgorithmManager."
+        cfg = self.config
+        actor = ActorNetwork(
+            env.single_observation_space,
+            cfg.actor_observation_keys,
+        ).to(device)
+        critic = CriticNetwork(
+            env.single_observation_space, cfg.critic_observation_keys
+        ).to(device)
+        optimizer, scheduler = create_optimizer(
+            actor, critic, cfg.num_rollouts, cfg.learning_rate, cfg.end_lr
         )
+        batch_size = env.num_envs * cfg.n_steps
+        buffer = RolloutBuffer(
+            num_envs=env.num_envs,
+            batch_size=batch_size,
+            minibatch_size=batch_size // cfg.num_minibatches,
+            epochs_per_rollout=cfg.epochs_per_rollout,
+            rng=torch.Generator(device=device).manual_seed(seed),
+        )
+        agent = PPOAgent(actor, critic, buffer, env, device=device)
+        trainer = PPOTrainer(cfg, agent, optimizer, scheduler)
+        if cfg.ckpt_path is not None:
+            path = cfg.ckpt_path
+            if not path.is_absolute():
+                path = get_settings().models_root / path
+            checkpoint = torch.load(path, map_location=device, weights_only=False)
+            sample_space = checkpoint["sample_space"]
+            expected_sample_space = env.action_mapper.sample_space
+            if sample_space != expected_sample_space:
+                raise ValueError(
+                    f"Checkpoint uses {sample_space!r}, but the configured action mapper "
+                    f"expects {expected_sample_space!r}."
+                )
+            saved_config = checkpoint.get("algorithm_config")
+            if saved_config is not None:
+                for field in (
+                    "actor_observation_keys",
+                    "critic_observation_keys",
+                ):
+                    if saved_config[field] != getattr(cfg, field):
+                        raise ValueError(f"Checkpoint and config disagree on {field}.")
+            trainer.load_state_dict(checkpoint)
+        return trainer
 
 
 class TrainManager(BaseTrainManager[TrainConfig]):
@@ -164,14 +219,75 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         run_dir: Path,
         run: WandBRun | None,
     ) -> list:
-        callbacks: list = []
+        """Select callbacks for the configured training backend.
+
+        Args:
+            cfg: Training configuration.
+            eval_env: Evaluation environment.
+            run_dir: Directory for run outputs.
+            run: Optional active W&B run.
+
+        Returns:
+            List of configured SB3 or Custom PPO callbacks.
+        """
+        if cfg.is_sb3:
+            return self._get_sb3_callbacks(cfg, eval_env, run_dir, run)
+        return self._get_custom_callbacks(cfg, eval_env, run_dir, run)
+
+    def _get_custom_callbacks(
+        self,
+        cfg: TrainConfig,
+        eval_env: TactexEnv,
+        run_dir: Path,
+        run: WandBRun | None,
+    ) -> list[PPOCallback]:
+        """Build the Custom PPO callbacks in execution order.
+
+        Args:
+            cfg: Training configuration.
+            eval_env: Evaluation environment.
+            run_dir: Directory for checkpoint files.
+            run: Optional W&B run for videos and checkpoint artifacts.
+
+        Returns:
+            A list containing the evaluation (if enabled), checkpointer, and
+            W&B video (if a W&B run is active) callbacks.
+        """
+        callbacks: list[PPOCallback] = []
+        if cfg.algorithm.val_every:
+            callbacks.append(PPOEvalCallback(eval_env, cfg.algorithm.val_every))
+        callbacks.append(
+            PPOCheckpointer(
+                save_dir=run_dir,
+                every_n_steps=cfg.ckpt_every,
+                run=run,
+            )
+        )
+        if run is not None:
+            callbacks.append(
+                PPOWandBVideoCallback(
+                    eval_env=eval_env,
+                    run=run,
+                    every_n_steps=cfg.video_every,
+                )
+            )
+        return callbacks
+
+    def _get_sb3_callbacks(
+        self,
+        cfg: TrainConfig,
+        eval_env: TactexEnv | VecEnv,
+        run_dir: Path,
+        run: WandBRun | None,
+    ) -> list[BaseCallback]:
+        callbacks: list[BaseCallback] = []
         tactex_eval_env: TactexEnv = (
             eval_env if isinstance(eval_env, TactexEnv) else eval_env.venv.env
         )
         num_envs: int = cfg.env.num_envs
         eval_freq = max(cfg.ckpt_every // num_envs, 1)
         video_freq = max(cfg.video_every // num_envs, 1)
-        if cfg.ckpt_every > 0 and cfg.is_sb3:
+        if cfg.ckpt_every > 0:
             eval_callback: EvalCallback = EvalCallback(
                 eval_env=eval_env,
                 n_eval_episodes=min(
@@ -190,7 +306,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
                     save_to_wandb=run is not None,
                 )
             )
-        if cfg.is_sb3 and cfg.wandb is not None:
+        if cfg.wandb is not None:
             callbacks.append(
                 SB3WandBVideoCallback(
                     eval_env=tactex_eval_env,
@@ -206,7 +322,7 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         torch.nn.Module,
         TactexEnv | VecEnv,
         TactexEnv | VecEnv,
-        BaseAlgorithm,
+        BaseAlgorithm | PPOTrainer,
     ]:
         resolution: int = cfg.data.resolution
 
@@ -254,7 +370,9 @@ class TrainManager(BaseTrainManager[TrainConfig]):
         else:
             eval_env.reset(seed=VAL_SEED)
 
-        algorithm: BaseAlgorithm | None = AlgorithmManager(config=cfg.algorithm).build(
+        algorithm: BaseAlgorithm | PPOTrainer = AlgorithmManager(
+            config=cfg.algorithm
+        ).build(
             env=env,
             device=cfg.device,
             seed=cfg.seed,
@@ -267,33 +385,22 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             algorithm,
         )
 
-    def _train(self, cfg: TrainConfig, run_dir: Path, run: WandBRun | None) -> None:
+    def _train(
+        self, cfg: TrainConfig, run_dir: Path, run: WandBRun | None
+    ) -> BaseAlgorithm | PPOTrainer:
         (
             reconstructor,
-            env,
+            _env,
             eval_env,
             algorithm,
         ) = self._build_modules(cfg=cfg)
 
-        if isinstance(cfg.algorithm, CustomPPOConfig):
-            # For custom PPO, we use our own PPOTrainer class instead of the SB3 PPO class.
-
-            ppo_trainer = PPOTrainer(config=cfg, envs=env, eval_env=eval_env)
-            run = run.run if run is not None else None
-
-            # For now, use same logger as sb3
-            logger = configure_logger(
-                tensorboard_log=f"{run_dir / 'tensorboard'}",
-                tb_log_name="custom_ppo",
-            )
-            try:
-                return ppo_trainer.train(wandb_run=run, logger=logger)
-            finally:
-                logger.close()
-
-        callbacks: list = self._get_callbacks(
+        callbacks = self._get_callbacks(
             cfg=cfg, eval_env=eval_env, run_dir=run_dir, run=run
         )
+        if isinstance(algorithm, PPOTrainer):
+            return self._train_custom(cfg, algorithm, run_dir, callbacks)
+
         reconstructor.to(cfg.device).eval()
 
         algorithm.tensorboard_log = str(run_dir / "tensorboard")
@@ -303,3 +410,42 @@ class TrainManager(BaseTrainManager[TrainConfig]):
             callback=callbacks,
         )
         return algorithm
+
+    def _train_custom(
+        self,
+        cfg: TrainConfig,
+        trainer: PPOTrainer,
+        run_dir: Path,
+        callbacks: list[PPOCallback],
+    ) -> PPOTrainer:
+        logger = configure_logger(
+            tensorboard_log=str(run_dir / "tensorboard"), tb_log_name="custom_ppo"
+        )
+        start_time = time.perf_counter()
+        start_step = trainer.agent.step * trainer.num_envs
+        try:
+            # Callbacks are created in order of execution.
+            for callback in callbacks:
+                callback.on_training_start(trainer)
+
+            for _ in tqdm(
+                range(trainer.completed_rollouts, cfg.algorithm.num_rollouts),
+                desc="PPO training",
+                unit="rollout",
+            ):
+                metrics = trainer.train_rollout()
+                steps = trainer.agent.step * trainer.num_envs
+                for callback in callbacks:
+                    callback.on_rollout_end(trainer, metrics)
+                metrics[PPOMetric.ENV_STEPS_PER_SECOND] = (steps - start_step) / (
+                    time.perf_counter() - start_time
+                )
+                for name, value in metrics.items():
+                    logger.record(name, value)
+                logger.dump(step=steps)
+
+            for callback in callbacks:
+                callback.on_training_end(trainer)
+            return trainer
+        finally:
+            logger.close()

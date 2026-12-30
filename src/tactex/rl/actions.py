@@ -12,6 +12,12 @@ type Action = ContinuousAction | DiscreteAction
 
 
 class ActionMapper[TAction: Action](ABC):
+    sample_space = "absolute_angles"
+
+    def from_custom_ppo_angles(self, angles: RayAnglesRad2D) -> TAction:
+        """Adapt Custom PPO's two radian angles to this mapper's action space [-1, 1]."""
+        return self.from_angles(angles)
+
     @property
     @abstractmethod
     def space(self) -> gym.Space: ...
@@ -24,7 +30,13 @@ class ActionMapper[TAction: Action](ABC):
     def to_rays(self, action: TAction) -> Ray2D: ...
 
     @abstractmethod
-    def from_angles(self, angles: RayAnglesRad2D) -> TAction: ...
+    def from_angles(self, angles: RayAnglesRad2D) -> TAction:
+        """Convert absolute start and end angles in radians to this mapper's action space.
+
+        Angle mappers normalize either both absolute angles or the start angle
+        and the end-minus-start difference to [-1, 1]. The direction-vector
+        mapper encodes each absolute angle as a cosine/sine pair.
+        """
 
     @property
     def dim(self) -> int:
@@ -76,6 +88,15 @@ class AbsoluteAngleActionMapper(ActionMapper[ContinuousAction]):
 
 
 class RelativeAngleActionMapper(ActionMapper[ContinuousAction]):
+    sample_space = "start_and_relative_offset"
+
+    def from_custom_ppo_angles(self, angles: RayAnglesRad2D) -> ContinuousAction:
+        """Encode Custom PPO's start angle and offset from the start in [-1, 1]."""
+        start, offset = angles.T
+        start_action = (start % (2 * np.pi)) / np.pi - 1.0
+        offset_action = (offset % (2 * np.pi)) / np.pi - 1.0
+        return np.stack((start_action, offset_action), axis=-1).astype(np.float32)
+
     def __init__(self, resolution: int):
         self.resolution: int = resolution
 

@@ -2,7 +2,7 @@ import torch
 from torch import nn
 from torch.optim.lr_scheduler import LinearLR
 
-from tactex.rl.networks import ActorNetwork, CriticNetwork
+from tactex.rl.custom_ppo.networks import ActorNetwork, CriticNetwork
 
 
 def create_optimizer(

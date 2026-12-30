@@ -7,10 +7,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from tactex.rl.environment import GridEnv
-from tactex.rl.networks import ActorNetwork
-from tactex.rl.ppo_dataclass import PPOArgs
-from tactex.rl.trainer import (
+from tactex.rl.custom_ppo.environment import GridEnv
+from tactex.rl.custom_ppo.networks import ActorNetwork
+from tactex.rl.custom_ppo.ppo_dataclass import PPOArgs
+from tactex.rl.custom_ppo.trainer import (
     iter_grid_split,
     load_unet_checkpoint,
     make_reconstruction_callback,
@@ -83,7 +83,7 @@ def main() -> None:
         args.actor_path.expanduser(), map_location="cpu", weights_only=True
     )
     actor = ActorNetwork(in_channels=checkpoint["in_channels"])
-    actor.load_state_dict(checkpoint["model_state_dict"])
+    actor.load_checkpoint(checkpoint)
     actor.to(device).eval()
 
     predict_batch = make_reconstruction_callback(
