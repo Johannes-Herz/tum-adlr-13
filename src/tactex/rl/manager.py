@@ -49,7 +49,6 @@ from tactex.rl.registry import (
 )
 from tactex.rl.rewards import RewardFunction, WeightedSumRewardFunction
 from tactex.rl.sb3 import TactexSB3Wrapper
-from tactex.rl.trainer import PPOTrainer
 from tactex.settings import VAL_SEED, get_settings
 from tactex.training.checkpoints import resolve_checkpoint
 from tactex.training.manager import TrainManager as BaseTrainManager
