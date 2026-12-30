@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 
 import numpy as np
 
+from tactex.rl.metrics import grid_iou
 from tactex.rl.state import TactexState
 
 type Reward = np.ndarray[tuple[int], np.dtype[np.float32]]
@@ -62,11 +63,13 @@ class IoURewardFunction(RewardFunction):
         self.eps: float = eps
 
     def iou(self, pred: np.ndarray, gt: np.ndarray) -> np.ndarray:
-        if not self.soft:
-            pred = (pred > self.threshold).astype(np.float32)
-        intersection: np.ndarray = (pred * gt).sum(axis=(1, 2))
-        union: np.ndarray = (pred + gt - pred * gt).sum(axis=(1, 2))
-        return (intersection + self.eps) / (union + self.eps)
+        return grid_iou(
+            prediction=pred,
+            target=gt,
+            soft=self.soft,
+            threshold=self.threshold,
+            eps=self.eps,
+        )
 
     def compute(self, prev_state: TactexState, next_state: TactexState) -> Reward:
         gt: np.ndarray = next_state.occupancy_grids.astype(np.float32)

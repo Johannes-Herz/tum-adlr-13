@@ -1,10 +1,29 @@
-"""Log keys for Custom PPO training and evaluation."""
+"""Grid metrics and log keys for RL training and evaluation."""
 
 from enum import StrEnum
+
+import numpy as np
 
 from tactex.reconstruction.metrics import MetricName
 
 IOU_RAY_COUNTS = (5, 10)
+
+
+def grid_iou(
+    prediction: np.ndarray,
+    target: np.ndarray,
+    soft: bool = False,
+    threshold: float = 0.5,
+    eps: float = 1e-6,
+) -> np.ndarray:
+    """Compute soft or hard IoU per grid. Two empty grids score one."""
+    if not soft:
+        prediction = (prediction > threshold).astype(np.float32)
+
+    overlap = prediction * target
+    intersection = overlap.sum(axis=(-2, -1))
+    union = (prediction + target - overlap).sum(axis=(-2, -1))
+    return (intersection + eps) / (union + eps)
 
 
 class PPOMetric(StrEnum):

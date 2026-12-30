@@ -7,7 +7,7 @@ from matplotlib.collections import LineCollection
 from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
 
-from tactex.rl.custom_ppo.utils import grid_iou
+from tactex.rl.metrics import grid_iou
 from tactex.sensing.raycasting import rays_from_angles
 
 

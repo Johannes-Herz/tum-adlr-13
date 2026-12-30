@@ -7,8 +7,8 @@ from torch import Tensor
 
 from tactex.rl.custom_ppo.buffer import RolloutBuffer, RolloutMinibatch
 from tactex.rl.custom_ppo.networks import ActorNetwork, CriticNetwork, PolicyInput
-from tactex.rl.custom_ppo.utils import grid_iou
 from tactex.rl.env import TactexEnv
+from tactex.rl.metrics import grid_iou
 from tactex.rl.observation import Observation
 
 
@@ -92,7 +92,7 @@ class PPOAgent:
         # Measure each reconstruction against its target before any reset.
         infos["iou_per_env"] = grid_iou(
             next_observations["predictions"][:, 0], self.envs.state.occupancy_grids
-        ).astype(np.float32)
+        )
 
         # Convert to tensors
         rewards = torch.as_tensor(rewards, dtype=torch.float32, device=self.device)

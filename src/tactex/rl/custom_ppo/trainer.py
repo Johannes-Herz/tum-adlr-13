@@ -16,13 +16,13 @@ from tactex.rl.custom_ppo.objectives import (
     calc_von_mises_entropy,
 )
 from tactex.rl.custom_ppo.ppo import PPOAgent
-from tactex.rl.custom_ppo.utils import grid_iou
 from tactex.rl.env import TactexEnv
 from tactex.rl.metrics import (
     RECONSTRUCTION_METRICS,
     ROLLOUT_IOU_BY_RAY_COUNT,
     VAL_IOU_BY_RAY_COUNT,
     PPOMetric,
+    grid_iou,
 )
 from tactex.settings import VAL_SEED
 
