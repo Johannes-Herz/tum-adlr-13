@@ -36,8 +36,7 @@ from tactex.rl.config import (
 from tactex.rl.custom_ppo.buffer import RolloutBuffer
 from tactex.rl.custom_ppo.networks import ActorNetwork, CriticNetwork
 from tactex.rl.custom_ppo.ppo import PPOAgent
-from tactex.rl.custom_ppo.trainer import PPOTrainer
-from tactex.rl.custom_ppo.training import create_optimizer
+from tactex.rl.custom_ppo.trainer import PPOTrainer, create_optimizer_and_scheduler
 from tactex.rl.env import TactexEnv
 from tactex.rl.metrics import PPOMetric
 from tactex.rl.observation import ObservationMapper
@@ -171,7 +170,7 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
         critic = CriticNetwork(
             env.single_observation_space, cfg.critic_observation_keys
         ).to(device)
-        optimizer, scheduler = create_optimizer(
+        optimizer, scheduler = create_optimizer_and_scheduler(
             actor, critic, cfg.num_rollouts, cfg.learning_rate, cfg.end_lr
         )
         batch_size = env.num_envs * cfg.n_steps

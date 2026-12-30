@@ -3,11 +3,13 @@ from collections import deque
 import numpy as np
 import torch
 from torch import Tensor, nn
+from torch.optim.lr_scheduler import LinearLR
 
 from tactex.reconstruction.losses import BCEDiceLoss
 from tactex.reconstruction.metrics import build_metrics
 from tactex.rl.config import CustomPPOConfig
 from tactex.rl.custom_ppo.buffer import RolloutMinibatch
+from tactex.rl.custom_ppo.networks import ActorNetwork, CriticNetwork
 from tactex.rl.custom_ppo.ppo import PPOAgent
 from tactex.rl.custom_ppo.ppo_objectives import (
     calc_clipped_surrogated_objective,
@@ -29,6 +31,41 @@ _reconstruction_loss_fn = BCEDiceLoss()
 
 def loss_from_probabilities(probabilities: Tensor, targets: Tensor) -> Tensor:
     return _reconstruction_loss_fn(torch.logit(probabilities, eps=1e-6), targets)
+
+
+def create_optimizer_and_scheduler(
+    actor: ActorNetwork,
+    critic: CriticNetwork,
+    num_rollouts: int,
+    initial_lr: float,
+    end_lr: float,
+) -> tuple[torch.optim.Adam, LinearLR]:
+    """
+    Create SHARED optimizer for the actor and critic networks with a linear learning rate scheduler.
+    Args:
+        actor: The actor network.
+        critic: The critic network.
+        num_rollouts: Total number of rollouts for training, is the number of learning phases.
+        initial_lr: Initial learning rate.
+        end_lr: Final learning rate after decay.
+    Returns:
+        A tuple containing the shared optimizer and learning rate scheduler.
+    """
+    optimizer = torch.optim.Adam(
+        nn.ModuleList([actor, critic]).parameters(),
+        lr=initial_lr,
+        eps=1e-5,
+        maximize=True,
+    )
+
+    scheduler = LinearLR(
+        optimizer,
+        start_factor=1.0,
+        end_factor=end_lr / initial_lr,
+        total_iters=num_rollouts,
+    )
+
+    return optimizer, scheduler
 
 
 class PPOTrainer:
