@@ -7,56 +7,77 @@ from torch import Tensor, nn
 from torch.distributions import Independent, VonMises
 from torch.nn import functional as F
 
+from tactex.rl.config import NetworkConfig
 from tactex.rl.observation import Observation
 
 
 class PolicyInput(NamedTuple):
-    grids: Tensor  # (batch, channels, height, width)
+    grids: Tensor  # (batch, channels, height, out_channels)
     progress: Tensor  # (batch, 1), or (batch, 0) when disabled
 
 
-class ActorNetwork(nn.Module):
-    """Parameterize two circular distributions from the current reconstruction."""
+class _PPONetwork(nn.Module):
+    """Build independent CNN and head weights for each PPO network."""
 
     def __init__(
-        self,
-        observation_space: gym.spaces.Dict,
-        observation_keys: list[str],
+        self, observation_space: gym.spaces.Dict, config: NetworkConfig, outputs: int
     ):
         super().__init__()
-
-        self.use_progress = "progress" in observation_keys
-        self.observation_keys = [k for k in observation_keys if k != "progress"]
+        self.use_progress = "progress" in config.observation_keys
+        self.observation_keys = [k for k in config.observation_keys if k != "progress"]
         self.in_channels = sum(
             observation_space[k].shape[0] for k in self.observation_keys
         )
+        activations = {
+            "relu": nn.ReLU,
+            "gelu": nn.GELU,
+            "silu": nn.SiLU,
+            "tanh": nn.Tanh,
+        }
+        activation = activations[config.activation]
 
-        # Process sparse contact cells at full resolution before downsampling.
+        cnn: list[nn.Module] = []
+        in_channels = self.in_channels
+        kernel = config.kernel_size
+        for out_channels, stride in zip(
+            config.cnn_channels_out, config.strides, strict=True
+        ):
+            cnn.append(
+                nn.Conv2d(
+                    in_channels,
+                    out_channels,
+                    kernel,
+                    stride=stride,
+                    padding=kernel // 2,
+                )
+            )
+            cnn.append(activation())
+            in_channels = out_channels
         self.cnn = nn.Sequential(
-            nn.Conv2d(self.in_channels, 16, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
-            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
-            nn.AdaptiveAvgPool2d((8, 8)),
-            nn.Flatten(),
-        )
-        self.head = nn.Sequential(
-            nn.Linear(32 * 8 * 8 + int(self.use_progress), 256),
-            nn.ReLU(),
-            nn.Linear(256, 64),
-            nn.ReLU(),
-            nn.Linear(64, 64),
-            nn.ReLU(),
-            nn.Linear(64, 4),
+            *cnn, nn.AdaptiveAvgPool2d(config.pool_size), nn.Flatten()
         )
 
-        ### 4 outputs to construct a distribution for both angles. gaussian: clip the ends or use tanh, beta: scalable (0, 1) but edge case 359° to 0°
-        ### Think about a good distribution
-        ### For now use VonMises distribution
-        ### Note: jsut 4 outputs, or maybe angle dist. output for 2nd angle htat depends on 1st, as it is important for the 2nd angle,
-        ### what the first one is, or does the model learn it on its own
+        features = config.cnn_channels_out[-1] * config.pool_size**2 + int(
+            self.use_progress
+        )
+        head: list[nn.Module] = []
+        for out_channels in config.hidden_dims:
+            head.extend([nn.Linear(features, out_channels), activation()])
+            features = out_channels
+        self.head = nn.Sequential(*head, nn.Linear(features, outputs))
+
+    def _predict(self, observation: PolicyInput) -> Tensor:
+        features = self.cnn(observation.grids)
+        if self.use_progress:
+            features = torch.cat((features, observation.progress), dim=1)
+        return self.head(features)
+
+
+class ActorNetwork(_PPONetwork):
+    """Parameterize two circular distributions from the current reconstruction."""
+
+    def __init__(self, observation_space: gym.spaces.Dict, config: NetworkConfig):
+        super().__init__(observation_space, config, outputs=4)
 
     def prepare(self, obs: Observation, device: torch.device | str) -> PolicyInput:
         """Pack grid channels once for both networks, keeping progress scalar."""
@@ -69,62 +90,15 @@ class ActorNetwork(nn.Module):
         )
 
     def forward(self, observation: PolicyInput) -> Independent:
-        """
-        Args:
-            observation: A tensor containing the current observations defined in ppo config.
-        Returns:
-            An Independent distribution representing the chosen angles.
-        """
-        # input is (B, C=3, H, W) network out ((B, 4))
-        features = self.cnn(observation.grids)
-        if self.use_progress:
-            features = torch.cat((features, observation.progress), dim=1)
-        mu, kappa = self.head(features).chunk(2, dim=-1)
-        kappa = F.softplus(kappa) + 1e-4
-        angle_distribution = VonMises(mu, kappa)
-        ### depending on distribution
-        ### in the end should return action (two angles) of shape (B, 2) and the log_prob (B,)
-        return Independent(angle_distribution, 1)
+        mu, kappa = self._predict(observation).chunk(2, dim=-1)
+        return Independent(VonMises(mu, F.softplus(kappa) + 1e-4), 1)
 
 
-class CriticNetwork(nn.Module):
+class CriticNetwork(_PPONetwork):
     """Estimate one expected return per observation."""
 
-    def __init__(
-        self,
-        observation_space: gym.spaces.Dict,
-        observation_keys: list[str],
-    ):
-        super().__init__()
-
-        self.use_progress = "progress" in observation_keys
-        self.observation_keys = [k for k in observation_keys if k != "progress"]
-        self.in_channels = sum(
-            observation_space[k].shape[0] for k in self.observation_keys
-        )
-
-        self.cnn = nn.Sequential(
-            nn.Conv2d(self.in_channels, 16, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
-            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
-            nn.AdaptiveAvgPool2d((8, 8)),
-            nn.Flatten(),
-        )
-        self.head = nn.Sequential(
-            nn.Linear(32 * 8 * 8 + int(self.use_progress), 256),
-            nn.ReLU(),
-            nn.Linear(256, 64),
-            nn.ReLU(),
-            nn.Linear(64, 64),
-            nn.ReLU(),
-            nn.Linear(64, 1),
-        )
+    def __init__(self, observation_space: gym.spaces.Dict, config: NetworkConfig):
+        super().__init__(observation_space, config, outputs=1)
 
     def forward(self, observation: PolicyInput) -> Tensor:
-        features = self.cnn(observation.grids)
-        if self.use_progress:
-            features = torch.cat((features, observation.progress), dim=1)
-        return self.head(features).squeeze(-1)
+        return self._predict(observation).squeeze(-1)

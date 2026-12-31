@@ -56,9 +56,24 @@ algorithm:
   gamma: 0.99
   gae_lambda: 0.95
 
-  # Policy inputs and ray angles
-  actor_observation_keys: [traversal_grids, predictions, uncertainties]
-  critic_observation_keys: [traversal_grids, predictions, uncertainties]
+  # Both networks share grid channels. Add progress independently.
+  actor:
+    observation_keys: [traversal_grids, predictions, uncertainties]
+    cnn_channels_out: [16, 32, 32]
+    kernel_size: 3
+    strides: [1, 2, 2]
+    pool_size: 8
+    hidden_dims: [256, 64, 64]
+    activation: relu
+
+  critic:
+    observation_keys: [traversal_grids, predictions, uncertainties]
+    cnn_channels_out: [16, 32, 32]
+    kernel_size: 3
+    strides: [1, 2, 2]
+    pool_size: 8
+    hidden_dims: [256, 64, 64]
+    activation: relu
 
 wandb:
   entity: tum-adlr-13

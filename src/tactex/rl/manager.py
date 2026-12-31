@@ -163,13 +163,8 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
         seed: int,
     ) -> PPOTrainer:
         cfg = self.config
-        actor = ActorNetwork(
-            env.single_observation_space,
-            cfg.actor_observation_keys,
-        ).to(device)
-        critic = CriticNetwork(
-            env.single_observation_space, cfg.critic_observation_keys
-        ).to(device)
+        actor = ActorNetwork(env.single_observation_space, cfg.actor).to(device)
+        critic = CriticNetwork(env.single_observation_space, cfg.critic).to(device)
         optimizer, scheduler = create_optimizer_and_scheduler(
             actor, critic, cfg.num_rollouts, cfg.learning_rate, cfg.end_lr
         )
@@ -197,12 +192,12 @@ class AlgorithmManager(ModuleManager[AlgorithmConfig]):
                 )
             saved_config = checkpoint.get("algorithm_config")
             if saved_config is not None:
-                for field in (
-                    "actor_observation_keys",
-                    "critic_observation_keys",
-                ):
-                    if saved_config[field] != getattr(cfg, field):
-                        raise ValueError(f"Checkpoint and config disagree on {field}.")
+                saved = CustomPPOConfig.model_validate(saved_config)
+                for role in ("actor", "critic"):
+                    if getattr(saved, role) != getattr(cfg, role):
+                        raise ValueError(
+                            f"Checkpoint and config disagree on {role} network."
+                        )
             trainer.load_state_dict(checkpoint)
         return trainer
 

@@ -2,7 +2,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, PositiveInt, field_validator, model_validator
 
 from tactex.configs import FileConfig
 from tactex.configs.data import DataConfig as BaseDataConfig
@@ -122,6 +122,32 @@ class SB3SACConfig(_SB3Base):
         return v
 
 
+class NetworkConfig(FileConfig):
+    """CNN and MLP settings for one custom PPO network."""
+
+    observation_keys: list[
+        Literal["traversal_grids", "predictions", "uncertainties", "progress"]
+    ] = Field(default=["traversal_grids", "predictions", "uncertainties", "progress"])
+    cnn_channels_out: list[PositiveInt] = Field(default=[16, 32, 32], min_length=1)
+    kernel_size: PositiveInt = 3
+    strides: list[PositiveInt] = Field(default=[1, 2, 2])
+    pool_size: PositiveInt = 8
+    hidden_dims: list[PositiveInt] = Field(default=[256, 64, 64])
+    activation: Literal["relu", "gelu", "silu", "tanh"] = "relu"
+
+    @model_validator(mode="after")
+    def _validate_network(self) -> Self:
+        if len(self.cnn_channels_out) != len(self.strides):
+            raise ValueError("Provide one stride per convolution.")
+        if self.kernel_size % 2 == 0:
+            raise ValueError("kernel_size must be odd for symmetric padding.")
+        if not set(self.observation_keys) - {"progress"}:
+            raise ValueError("At least one grid observation is required.")
+        if len(set(self.observation_keys)) != len(self.observation_keys):
+            raise ValueError("Observation keys must be unique.")
+        return self
+
+
 class CustomPPOConfig(_AlgorithmBase):
     """Additional settings for the custom PPO trainer."""
 
@@ -143,12 +169,21 @@ class CustomPPOConfig(_AlgorithmBase):
     max_grad_norm: float = Field(default=0.5, gt=0)
     gamma: float = Field(default=0.99, ge=0, le=1)
     gae_lambda: float = Field(default=0.95, ge=0, le=1)
-    actor_observation_keys: list[str] = Field(
-        default=["traversal_grids", "predictions", "uncertainties"]
-    )
-    critic_observation_keys: list[str] = Field(
-        default=["traversal_grids", "predictions", "uncertainties"]
-    )
+    actor: NetworkConfig = Field(default_factory=NetworkConfig)
+    critic: NetworkConfig = Field(default_factory=NetworkConfig)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_observation_keys(cls, data: dict) -> dict:
+        """Read older YAMLs and checkpoints with flat observation keys."""
+        if not isinstance(data, dict):
+            return data
+        data = data.copy()
+        for role in ("actor", "critic"):
+            key = f"{role}_observation_keys"
+            if key in data and role not in data:
+                data[role] = {"observation_keys": data.pop(key)}
+        return data
 
 
 type AlgorithmConfig = Annotated[
@@ -193,8 +228,8 @@ class TrainConfig(BaseTrainConfig):
             return True
 
         return (
-            "progress" in cfg.actor_observation_keys
-            or "progress" in cfg.critic_observation_keys
+            "progress" in cfg.actor.observation_keys
+            or "progress" in cfg.critic.observation_keys
         )
 
     @model_validator(mode="after")
