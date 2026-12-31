@@ -1,0 +1,111 @@
+# Custom PPO on ShapeNet airplanes. Adjust device, checkpoint and W&B settings.
+name: null  # Generated from the algorithm, dataset and timestamp
+seed: 42
+device: cuda  # Use cpu for local runs without CUDA
+ckpt_path: null  # Shared training field. Custom PPO resumes from algorithm.ckpt_path.
+ckpt_every: 2048  # Environment transitions, Custom PPO checks transitions after each rollout. 0 disables periodic saves.
+video_every: 10240  # Environment transitions
+visualization_run_name: null
+visualization_index: 0
+
+data:
+  type: presplit
+  resolution: 64
+  in_memory: true
+  datasets:
+    - name: "02691156"  
+      version: 1
+      limits:  # null uses the entire split
+        train: null
+        val: 100
+        test: null
+
+reconstructor:
+  model:
+    type: resunet
+    ckpt_path: reconstruction/02691156/92yrgnvy/best.pt  # Relative to the models root
+    # A checkpoint supplies the architecture. For a new model, use widths or depth + base_width.
+    # in_channels: 3
+    # out_channels: 1
+    # widths: [32, 64, 128, 256]
+    # depth: null
+    # base_width: null
+    # max_width: null
+    # kernel_size: 3
+    # n_blocks: 1
+
+# Set any term to null to disable it. Keep at least one active.
+reward:
+  iou: {weight: 1.0, soft: true, threshold: 0.5, eps: 1.0e-8} # soft = true: reward change in soft IoU. Evaluation uses hard IoU. Threshold only used for hard IoU.
+  # mse: {weight: 0.1}  # Reward a decrease in MSE
+  empty_ray: {weight: 0.05}
+  step: {weight: 0.01}
+  repeat_ray: {weight: 0.03, tolerance_deg: 15}
+  near_contact: {weight: 0.015, threshold: 5}  # Distance in grid cells
+
+action:
+  type: relative.angle  # Start angle and angular offset from the start. Custom PPO does not need direction.vector, as it already uses VonMises distributions.
+
+env:
+  num_envs: 16
+  max_rays: 20  # Rays per episode
+
+algorithm:
+  type: custom.ppo
+  ckpt_path: null  # Set to a compatible PPO checkpoint to resume
+
+  # Each rollout collects `rollout_size = num_envs * n_steps` transitions.
+  n_steps: 128
+  num_rollouts: 100
+  epochs_per_rollout: 4
+  num_minibatches: 4  # Must divide the rollout size evenly
+  val_every: 1  # Rollouts between validations. 0 disables validation.
+
+  learning_rate: 3.0e-4
+  end_lr: 1.0e-7  # Linear decay over num_rollouts
+  clip_eps: 0.2  # PPO probability ratio clipping
+  ent_coef: 0.01  # Entropy bonus
+  vf_coeff: 0.2  # Value loss weight
+  eps: 1.0e-8  # Advantage normalization
+  max_grad_norm: 0.5
+  gamma: 0.99  # Discount factor
+  gae_lambda: 0.95
+
+  # Keep grid keys in the same order. Each network can opt into progress independently.
+  actor:
+    observation_keys: [traversal_grids, predictions, uncertainties, progress]
+    cnn_channels_out: [16, 32, 32]  # Input channels follow from observation_keys
+    kernel_size: 3 
+    strides: [1, 2, 2]  # One per convolution
+    pool_size: 8  # Adaptive pooling to 8 x 8
+    hidden_dims: [256, 64, 64]
+    activation: relu  # relu, gelu, silu or tanh
+
+  critic:
+    observation_keys: [traversal_grids, predictions, uncertainties, progress]
+    cnn_channels_out: [16, 32, 32]
+    kernel_size: 3
+    strides: [1, 2, 2]
+    pool_size: 8
+    hidden_dims: [256, 64, 64]
+    activation: relu
+
+wandb:
+  entity: tum-adlr-13
+  project: "02691156-ppo"
+  run_id: null
+  run_name: null
+
+# Used with --sweep. Dotted keys override the settings above.
+sweep:
+  method: random  # random or bayes
+  metric: val/final_iou_mean
+  goal: maximize
+  num_runs: 5
+  early_terminate: false
+  min_iter: 1  # Hyperband minimum when early termination is enabled
+  parameters:
+    algorithm.actor.activation:
+      values: [relu, gelu, silu]
+    algorithm.critic.pool_size:
+      values: [4, 8]
