@@ -20,6 +20,7 @@ class Settings(BaseSettings):
         data_root: Root directory for all datasets and processed data. Either an absolute path, or a path relative to the project root. Defaults to `<project_root>/data`.
         models_root: Root directory for trained models. Relative paths use the
             project root. Defaults to `<project_root>/models`.
+        theme: Name of the plot theme, see `tactex.visualization.themes`.
     """
 
     model_config = SettingsConfigDict(
@@ -33,6 +34,7 @@ class Settings(BaseSettings):
     log_timings: bool = True
     wandb_key: SecretStr | None = None
     hf_dataset_repo: str | None = None
+    theme: str = "tum"
 
     @property
     def project_root(self) -> Path:
