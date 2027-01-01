@@ -12,13 +12,15 @@ data-v1/
 │   ├── unet_sweep.yaml
 │   └── unet_train.yaml
 └── aimed-75/                # 75% of the rays are aimed at the grid
-    └── ...                  # same four files
+    ├── ...                  # same four files
+    └── resunet_candidates/  # best sweep settings, to compare on all data
 ```
 
 | File | Purpose |
 |---|---|
 | `*_sweep.yaml` | Find good hyperparameters (up to 40 short runs on part of the training data, no checkpoints) |
 | `*_train.yaml` | Train the final model with the best values from the sweep |
+| `*_candidates/` | The best sweep settings and a small model (width 16), each trained on all data for 50 epochs to choose the final one. Only in `aimed-75` |
 | `timing.yaml` | Short run without W&B to measure where the time goes, see `notebooks/training.ipynb` |
 
 Files with the same name differ only in `random_fraction`, the run name and the W&B project, until you copy sweep results into a `*_train.yaml`. To try another mix, e.g. 50%, copy a folder to `aimed-50` and change these three.

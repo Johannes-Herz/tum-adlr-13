@@ -99,7 +99,15 @@ Each config folder and architecture has its own W&B project, e.g. `reconstructio
 
 > Keep `batch_size`, `num_workers`, `max_rays`, `few_rays`, `few_rays_share` and `random_fraction` the same within a config folder. They determine the validation rays, so changing them makes scores incomparable. For the same reason, `val/` scores cannot be compared between `aimed-0` and `aimed-75`.
 
-### 2. Train the final model
+### 2. Compare the best settings
+
+The sweep uses only part of the data, so train the best settings on all data before choosing one. `train.py` accepts several configs and trains them one after another. If one fails, the others still run:
+
+```bash
+uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/resunet_candidates/*.yaml
+```
+
+### 3. Train the final model
 
 Copy the best values into the matching `*_train.yaml`, then run:
 
@@ -115,7 +123,7 @@ Checkpoints are saved to `models/reconstruction/<W&B project>/<run id>/` and upl
 
 RL runs use the same layout under `models/rl/`, with `best.zip` and `latest.zip`. Runs without W&B use the dataset names instead of the project.
 
-### 3. Use a trained model
+### 4. Use a trained model
 
 Set `ckpt_path` in a config to a path relative to `models/`, or to a W&B reference:
 

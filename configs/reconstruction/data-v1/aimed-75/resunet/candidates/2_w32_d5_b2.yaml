@@ -1,0 +1,76 @@
+# Residual UNet on all of dataset v1 for 50 epochs, to compare the best settings.
+# Settings of sweep run daily-sweep-3 (2nd, val/boundary_f1_best 0.7044).
+name: resunet-full-w32-d5-b2
+seed: 42
+epochs: 50
+device: cuda
+ckpt_every: 5
+use_amp: true
+early_stopping_patience: 10
+early_stopping_metric: val/boundary_f1_best
+early_stopping_mode: max
+
+data:
+  type: presplit
+  datasets:
+    # Primitives
+    - {name: arc,        version: 1}
+    - {name: blob,       version: 1}
+    - {name: capsule,    version: 1}
+    - {name: circle,     version: 1}
+    - {name: ellipse,    version: 1}
+    - {name: polygon,    version: 1}
+    - {name: rectangle,  version: 1}
+    - {name: triangle,   version: 1}
+    # ShapeNet
+    - {name: "02691156", version: 1}  # airplane
+    - {name: "03001627", version: 1}  # chair
+    - {name: "03467517", version: 1}  # guitar
+    - {name: "03593526", version: 1}  # jar
+    - {name: "03624134", version: 1}  # knife
+    - {name: "03797390", version: 1}  # mug
+    - {name: "03948459", version: 1}  # pistol
+    - {name: "04225987", version: 1}  # skateboard
+  resolution: 64
+  # Keep the next six identical within this folder: they determine the validation rays,
+  # so changing them makes val scores of different runs incomparable.
+  max_rays: 100
+  few_rays: 20          # should match env.max_rays in the RL configs
+  few_rays_share: 0.75  # share of shapes with 0-20 rays; the others get 21-100
+  random_fraction: 0.25  # share of fully random rays; the other 75% are aimed at the grid
+  batch_size: 128
+  num_workers: 4
+  in_memory: true
+  augment: false
+
+model:
+  type: resunet
+  depth: 5
+  base_width: 32
+  max_width: 512
+  kernel_size: 3
+  n_blocks: 2
+
+optimizer:
+  type: adamw
+  lr: 0.000113
+  weight_decay: 0.00375
+
+lr_scheduler:
+  type: reduce_on_plateau
+  factor: 0.5
+  patience: 3
+  mode: min
+  min_lr: 1.0e-6
+
+loss:
+  type: bcedice
+  bce_weight: 0.616
+
+metrics:
+  threshold: 0.5
+  names: [loss, iou_occ, boundary_f1, boundary_f1_best, best_threshold]
+
+wandb:
+  entity: tum-adlr-13
+  project: reconstruction-resunet-data-v1-aimed-75
