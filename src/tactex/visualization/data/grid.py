@@ -19,6 +19,7 @@ CATEGORY_NAMES: dict[str, str] = {
     "03001627": "chair",
     "03325088": "faucet",
     "03467517": "guitar",
+    "03593526": "jar",
     "03624134": "knife",
     "03636649": "lamp",
     "03797390": "mug",
