@@ -19,6 +19,7 @@ data-v1/
 |---|---|
 | `*_sweep.yaml` | Find good hyperparameters (up to 100 short runs, no checkpoints) |
 | `*_train.yaml` | Train the final model with the best values from the sweep |
+| `timing.yaml` | Short run without W&B to measure where the time goes, see `notebooks/training.ipynb` |
 
 Files with the same name differ only in `random_fraction`, the run name and the W&B project, until you copy sweep results into a `*_train.yaml`. To try another mix, e.g. 50%, copy a folder to `aimed-50` and change these three.
 
