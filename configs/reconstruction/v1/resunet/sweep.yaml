@@ -2,7 +2,7 @@
 # Hyperband compares runs after 6 and 18 epochs and stops the weak ones, so most of the
 # compute goes to promising configs. No checkpoints are saved: put the best values into
 # train.yaml and train the final model there.
-name: resunet_v1_random_sweep
+name: resunet-data-v1-sweep
 seed: 42
 epochs: 30
 device: cuda
@@ -73,7 +73,7 @@ metrics:
 
 wandb:
   entity: tum-adlr-13
-  project: reconstruction-resunet-v1
+  project: reconstruction-resunet-data-v1
 
 sweep:
   method: random

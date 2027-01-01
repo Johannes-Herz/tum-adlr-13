@@ -90,7 +90,7 @@ uv run python scripts/training/train.py reconstruction configs/reconstruction/v1
 uv run python scripts/training/train.py reconstruction configs/reconstruction/v1/resunet/sweep.yaml --sweep
 ```
 
-Each architecture has its own W&B project: `reconstruction-unet-v1` and `reconstruction-resunet-v1`. Compare the runs by `val/boundary_f1`.
+Each architecture and dataset version has its own W&B project: `reconstruction-unet-data-v1` and `reconstruction-resunet-data-v1`. Compare the runs by `val/boundary_f1`.
 
 > Keep `batch_size`, `num_workers` and `max_rays` the same in all configs. They determine the validation rays, so changing them makes scores incomparable.
 

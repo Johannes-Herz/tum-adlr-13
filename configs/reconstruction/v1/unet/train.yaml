@@ -1,7 +1,7 @@
 # Final training run: UNet on dataset v1 (8 primitives + 8 ShapeNet categories).
 # The values searched in sweep.yaml (model, lr, weight_decay, bce_weight, augment) are starting
 # points. Replace them with the best sweep result before training the final model.
-name: unet_v1_train
+name: unet-data-v1-train
 seed: 42
 epochs: 150
 device: cuda
@@ -70,4 +70,4 @@ metrics:
 
 wandb:
   entity: tum-adlr-13
-  project: reconstruction-unet-v1
+  project: reconstruction-unet-data-v1
