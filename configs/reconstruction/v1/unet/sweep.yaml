@@ -49,6 +49,7 @@ model:
   base_width: 64
   max_width: 512
   kernel_size: 3
+  n_blocks: 1
 
 optimizer:
   type: adamw
@@ -85,9 +86,9 @@ sweep:
     model.depth:
       values: [4, 5, 6]
     model.base_width:
-      values: [32, 48, 64]
-    model.kernel_size:
-      values: [3, 5]
+      values: [16, 32, 48, 64]
+    model.n_blocks:
+      values: [1, 2]
     optimizer.lr:
       distribution: log_uniform_values
       min: 0.0001

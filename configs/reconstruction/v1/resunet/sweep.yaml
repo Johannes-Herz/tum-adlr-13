@@ -86,7 +86,7 @@ sweep:
     model.depth:
       values: [4, 5, 6]
     model.base_width:
-      values: [32, 48, 64]
+      values: [16, 32, 48, 64]
     model.n_blocks:
       values: [1, 2, 3]
     optimizer.lr:
