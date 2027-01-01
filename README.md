@@ -91,8 +91,8 @@ The configs expect an NVIDIA GPU (`device: cuda`).
 Each sweep tries up to 40 random configurations on part of the training data and stops weak ones early. You can stop it at any time: finished runs stay in W&B. Sweep runs do not save checkpoints.
 
 ```bash
-uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/unet_sweep.yaml --sweep
-uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/resunet_sweep.yaml --sweep
+uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/unet/sweep.yaml --sweep
+uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/resunet/sweep.yaml --sweep
 ```
 
 Each config folder and architecture has its own W&B project, e.g. `reconstruction-resunet-data-v1-aimed-75`. Compare the runs by `val/boundary_f1_best`.
@@ -104,16 +104,16 @@ Each config folder and architecture has its own W&B project, e.g. `reconstructio
 The sweep uses only part of the data, so train the best settings on all data before choosing one. `train.py` accepts several configs and trains them one after another. If one fails, the others still run:
 
 ```bash
-uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/resunet_candidates/*.yaml
+uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/resunet/candidates/*.yaml
 ```
 
 ### 3. Train the final model
 
-Copy the best values into the matching `*_train.yaml`, then run:
+Copy the best values into the matching `train.yaml`, then run:
 
 ```bash
-uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/unet_train.yaml
-uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/resunet_train.yaml
+uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/unet/train.yaml
+uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/resunet/train.yaml
 ```
 
 Checkpoints are saved to `models/reconstruction/<W&B project>/<run id>/` and uploaded to W&B when training ends:

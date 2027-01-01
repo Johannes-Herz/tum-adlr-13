@@ -2,28 +2,31 @@
 
 These configs train a model that predicts a full 64×64 shape from what a few rays have observed. The RL agent later uses this model and has 20 rays per shape, so the model has to be good **with 20 rays or fewer**.
 
-The folder says **how the training rays are sampled**, the file says **which model** is trained and **why**:
+The first folder says **how the training rays are sampled**, the second **which model** is trained, and the file says **why**:
 
 ```
 data-v1/
 ├── aimed-0/                 # all rays are fully random (baseline)
-│   ├── resunet_sweep.yaml
-│   ├── resunet_train.yaml
-│   ├── unet_sweep.yaml
-│   └── unet_train.yaml
+│   ├── resunet/
+│   │   ├── sweep.yaml
+│   │   └── train.yaml
+│   └── unet/                # same two files
 └── aimed-75/                # 75% of the rays are aimed at the grid
-    ├── ...                  # same four files
-    └── resunet_candidates/  # best sweep settings, to compare on all data
+    ├── resunet/
+    │   ├── sweep.yaml       # 1. search settings
+    │   ├── candidates/      # 2. compare the best ones on all data
+    │   └── train.yaml       # 3. train the final model
+    └── unet/                # sweep.yaml and train.yaml
 ```
 
 | File | Purpose |
 |---|---|
-| `*_sweep.yaml` | Find good hyperparameters (up to 40 short runs on part of the training data, no checkpoints) |
-| `*_train.yaml` | Train the final model with the best values from the sweep |
-| `*_candidates/` | The best sweep settings and a small model (width 16), each trained on all data for 50 epochs to choose the final one. Only in `aimed-75` |
+| `sweep.yaml` | Find good hyperparameters (up to 40 short runs on part of the training data, no checkpoints) |
+| `train.yaml` | Train the final model with the best values from the sweep |
+| `candidates/` | The best sweep settings and a small model (width 16), each trained on all data for 50 epochs to choose the final one. Only in `aimed-75/resunet` |
 | `timing.yaml` | Short run without W&B to measure where the time goes, see `notebooks/training.ipynb` |
 
-Files with the same name differ only in `random_fraction`, the run name and the W&B project, until you copy sweep results into a `*_train.yaml`. To try another mix, e.g. 50%, copy a folder to `aimed-50` and change these three.
+The same file in `aimed-0` and `aimed-75` differs only in `random_fraction`, the run name and the W&B project, until you copy sweep results into a `train.yaml`. To try another mix, e.g. 50%, copy a folder to `aimed-50` and change these three.
 
 The commands are in the [main README](../../../README.md#1-find-good-hyperparameters).
 
@@ -85,7 +88,7 @@ The ray settings are **not** searched. They also determine the validation rays, 
 ## Planned: do aimed rays help?
 
 1. Run one sweep in `aimed-75`, since this is the model for RL.
-2. Copy the best values into the `*_train.yaml` of **both** folders, so that the two models differ only in their training rays.
+2. Copy the best values into the `train.yaml` of **both** folders, so that the two models differ only in their training rays.
 3. Train both models.
 
 A separate sweep in `aimed-0` is only needed to see how good a model trained on random rays can get with its own hyperparameters.

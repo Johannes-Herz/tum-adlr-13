@@ -1,6 +1,6 @@
 # Final training run: Residual UNet on dataset v1 (8 primitives + 8 ShapeNet categories),
 # trained with 75% aimed rays.
-# The values searched in resunet_sweep.yaml (model, lr, weight_decay, bce_weight, augment) are starting
+# The values searched in sweep.yaml (model, lr, weight_decay, bce_weight, augment) are starting
 # points. Replace them with the best sweep result before training the final model.
 name: resunet-data-v1-aimed-75-train
 seed: 42
