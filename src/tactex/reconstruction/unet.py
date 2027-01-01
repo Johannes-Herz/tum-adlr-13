@@ -6,10 +6,10 @@ from torch import nn
 
 
 class ConvBlock(nn.Module):
-    """Two 3x3-style convolutions, each followed by BatchNorm and ReLU.
+    """``n_blocks`` pairs of convolutions, each followed by BatchNorm and ReLU.
 
     Keeps the spatial size (padding ``kernel_size // 2``) and maps
-    ``in_channels`` to ``out_channels``. This is the swappable feature block of
+    ``in_channels`` to ``out_channels`` in the first pair. This is the swappable feature block of
     the U-Net (e.g. for a residual block).
     """
 
@@ -19,6 +19,7 @@ class ConvBlock(nn.Module):
         hidden_channels: int,
         out_channels: int,
         kernel_size: int,
+        n_blocks: int = 1,
     ):
         """
         Args:
@@ -27,32 +28,31 @@ class ConvBlock(nn.Module):
             out_channels: Channels of the output.
             kernel_size: Convolution kernel size; must be odd to keep the
                 spatial size.
+            n_blocks: Number of stacked convolution pairs.
         """
         super().__init__()
 
         padding: int = kernel_size // 2
-        self.block: nn.Sequential = nn.Sequential(
-            nn.Conv2d(
-                in_channels=in_channels,
-                out_channels=hidden_channels,
-                kernel_size=kernel_size,
-                stride=1,
-                padding=padding,
-                bias=False,
-            ),
-            nn.BatchNorm2d(num_features=hidden_channels),
-            nn.ReLU(),
-            nn.Conv2d(
-                in_channels=hidden_channels,
-                out_channels=out_channels,
-                kernel_size=kernel_size,
-                stride=1,
-                padding=padding,
-                bias=False,
-            ),
-            nn.BatchNorm2d(num_features=out_channels),
-            nn.ReLU(),
-        )
+        # One flat Sequential, so checkpoints from before n_blocks still load.
+        layers: list[nn.Module] = []
+        for i in range(n_blocks):
+            for in_ch, out_ch in (
+                (in_channels if i == 0 else out_channels, hidden_channels),
+                (hidden_channels, out_channels),
+            ):
+                layers += [
+                    nn.Conv2d(
+                        in_channels=in_ch,
+                        out_channels=out_ch,
+                        kernel_size=kernel_size,
+                        stride=1,
+                        padding=padding,
+                        bias=False,
+                    ),
+                    nn.BatchNorm2d(num_features=out_ch),
+                    nn.ReLU(),
+                ]
+        self.block: nn.Sequential = nn.Sequential(*layers)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Map ``(B, in_channels, H, W)`` to ``(B, out_channels, H, W)``."""
@@ -71,6 +71,7 @@ class DownBlock(nn.Module):
         hidden_channels: int,
         out_channels: int,
         kernel_size: int,
+        n_blocks: int = 1,
     ):
         """
         Args:
@@ -78,6 +79,7 @@ class DownBlock(nn.Module):
             hidden_channels: Hidden channels of the ``ConvBlock``.
             out_channels: Channels of the output.
             kernel_size: Kernel size of the ``ConvBlock``.
+            n_blocks: Number of stacked convolution pairs in the ``ConvBlock``.
         """
         super().__init__()
 
@@ -87,6 +89,7 @@ class DownBlock(nn.Module):
             hidden_channels=hidden_channels,
             out_channels=out_channels,
             kernel_size=kernel_size,
+            n_blocks=n_blocks,
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -111,6 +114,7 @@ class UpBlock(nn.Module):
         out_channels: int,
         skip_channels: int,
         kernel_size: int,
+        n_blocks: int = 1,
     ):
         """
         Args:
@@ -119,6 +123,7 @@ class UpBlock(nn.Module):
             out_channels: Channels after upsampling and of the output.
             skip_channels: Channels of the encoder skip tensor.
             kernel_size: Kernel size of the ``ConvBlock``.
+            n_blocks: Number of stacked convolution pairs in the ``ConvBlock``.
         """
         super().__init__()
 
@@ -133,6 +138,7 @@ class UpBlock(nn.Module):
             hidden_channels=hidden_channels,
             out_channels=out_channels,
             kernel_size=kernel_size,
+            n_blocks=n_blocks,
         )
 
     def forward(self, x: torch.Tensor, skip: torch.Tensor) -> torch.Tensor:
@@ -150,7 +156,7 @@ class UpBlock(nn.Module):
 
 
 class UNet(nn.Module):
-    """U-Net for image-to-image prediction with configurable depth and width.
+    """U-Net for image-to-image prediction with configurable depth, width, and blocks per level.
 
     One resolution level per entry in ``widths``: a ``ConvBlock`` stem at full
     resolution, one ``DownBlock`` and one ``UpBlock`` per following level, skip
@@ -167,6 +173,7 @@ class UNet(nn.Module):
         out_channels: int,
         widths: list[int],
         kernel_size: int = 3,
+        n_blocks: int = 1,
     ):
         """
         Args:
@@ -175,6 +182,7 @@ class UNet(nn.Module):
             widths: Channels per resolution level, from full resolution to the
                 bottleneck, e.g. ``[32, 64, 128]``. Its length is the depth.
             kernel_size: Kernel size of all ``ConvBlock``s; must be odd.
+            n_blocks: Number of stacked convolution pairs per resolution level.
         """
         super().__init__()
         self.config: dict = {
@@ -183,6 +191,7 @@ class UNet(nn.Module):
             "out_channels": out_channels,
             "widths": list(widths),
             "kernel_size": kernel_size,
+            "n_blocks": n_blocks,
         }
 
         self.stem: ConvBlock = ConvBlock(
@@ -190,6 +199,7 @@ class UNet(nn.Module):
             hidden_channels=widths[0],
             out_channels=widths[0],
             kernel_size=kernel_size,
+            n_blocks=n_blocks,
         )
         self.down_blocks: nn.ModuleList = nn.ModuleList(
             [
@@ -198,6 +208,7 @@ class UNet(nn.Module):
                     hidden_channels=out_ch,
                     out_channels=out_ch,
                     kernel_size=kernel_size,
+                    n_blocks=n_blocks,
                 )
                 for in_ch, out_ch in itertools.pairwise(widths)
             ]
@@ -210,6 +221,7 @@ class UNet(nn.Module):
                     out_channels=out_ch,
                     skip_channels=out_ch,
                     kernel_size=kernel_size,
+                    n_blocks=n_blocks,
                 )
                 for in_ch, out_ch in itertools.pairwise(reversed(widths))
             ]
@@ -240,6 +252,7 @@ class UNet(nn.Module):
         base_width: int,
         max_width: int | None = None,
         kernel_size: int = 3,
+        n_blocks: int = 1,
     ) -> Self:
         """Create a U-Net with ``depth`` levels and ``width`` channels per level.
 
@@ -250,6 +263,7 @@ class UNet(nn.Module):
             base_width: Channels per level.
             max_width: Maximum channels per level.
             kernel_size: Kernel size of all ``ConvBlock``s; must be odd.
+            n_blocks: Number of stacked convolution pairs per resolution level.
 
         Returns:
             A U-Net instance.
@@ -263,4 +277,5 @@ class UNet(nn.Module):
             out_channels=out_channels,
             widths=widths,
             kernel_size=kernel_size,
+            n_blocks=n_blocks,
         )
