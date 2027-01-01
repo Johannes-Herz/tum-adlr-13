@@ -92,7 +92,7 @@ uv run python scripts/training/train.py reconstruction configs/reconstruction/v1
 
 Each architecture and dataset version has its own W&B project: `reconstruction-unet-data-v1` and `reconstruction-resunet-data-v1`. Compare the runs by `val/boundary_f1`.
 
-> Keep `batch_size`, `num_workers` and `max_rays` the same in all configs. They determine the validation rays, so changing them makes scores incomparable.
+> Keep `batch_size`, `num_workers`, `max_rays`, `few_rays`, `few_rays_share` and `random_fraction` the same in all configs. They determine the validation rays, so changing them makes scores incomparable.
 
 ### 2. Train the final model
 

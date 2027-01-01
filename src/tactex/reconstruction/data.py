@@ -49,6 +49,12 @@ def _random_flip_rot90(grid: np.ndarray, rng: np.random.Generator) -> np.ndarray
 
 
 class OptimizedTactileCollate:
+    """Turns a batch of full occupancy grids into (observation, target).
+
+    A share of `few_rays_share` of the shapes gets 0 to `few_rays` rays, the others get
+    `few_rays + 1` to `max_rays` (all bounds inclusive).
+    """
+
     def __init__(
         self,
         resolution: int,
@@ -56,12 +62,22 @@ class OptimizedTactileCollate:
         seed: int,
         per_process: bool = True,
         augment: bool = False,
+        few_rays: int = 20,
+        few_rays_share: float = 0.75,
+        random_fraction: float = 0.2,
     ):
+        if few_rays >= max_rays:
+            raise ValueError(
+                f"few_rays ({few_rays}) must be smaller than max_rays ({max_rays})."
+            )
         self.resolution: int = resolution
         self.max_rays: int = max_rays
         self.seed: int = seed
         self.per_process: bool = per_process
         self.augment: bool = augment
+        self.few_rays: int = few_rays
+        self.few_rays_share: float = few_rays_share
+        self.random_fraction: float = random_fraction
         self._rng: np.random.Generator | None = None
         self._rng_key: int | None = None
 
@@ -76,6 +92,13 @@ class OptimizedTactileCollate:
             self._rng_key = key
         return self._rng
 
+    def _sample_num_rays(self, b: int, rng: np.random.Generator) -> np.ndarray:
+        few = rng.integers(0, self.few_rays, size=(b, 1), endpoint=True)
+        many = rng.integers(
+            self.few_rays + 1, self.max_rays, size=(b, 1), endpoint=True
+        )
+        return np.where(rng.random((b, 1)) < self.few_rays_share, few, many)
+
     @timed()
     def __call__(self, batch) -> tuple[torch.Tensor, torch.Tensor]:
         rng = self._get_rng()
@@ -86,9 +109,12 @@ class OptimizedTactileCollate:
             batch = [_random_flip_rot90(grid, rng) for grid in batch]
         batch: OccupancyGrid2D = np.stack(batch, axis=0)
         B, _, _ = batch.shape
-        num_rays: np.ndarray = rng.integers(low=1, high=self.max_rays, size=(B, 1))
+        num_rays: np.ndarray = self._sample_num_rays(B, rng)
         traversal_grids: TraversalGrid2D = sample_and_cast_dda(
-            occupancy_grids=batch, num_rays=num_rays, rng=rng
+            occupancy_grids=batch,
+            num_rays=num_rays,
+            rng=rng,
+            random_fraction=self.random_fraction,
         )
         x = torch.from_numpy(traversal_grids).bool()  # (B, 3, H, W)
         y = torch.from_numpy(batch[:, None]).bool()  # (B, 1, H, W)
@@ -107,7 +133,14 @@ def build_dataloader(
     optimized: bool = False,
     per_process: bool = False,
     augment: bool = False,
+    few_rays: int = 20,
+    few_rays_share: float = 0.75,
+    random_fraction: float = 0.2,
 ) -> DataLoader:
+    """Build a dataloader that casts random rays onto each batch of shapes.
+
+    `few_rays`, `few_rays_share` and `random_fraction` only apply if `optimized=True`.
+    """
     if augment and not optimized:
         raise ValueError("augment=True needs optimized=True.")
     collate_fn = (
@@ -117,6 +150,9 @@ def build_dataloader(
             seed=seed,
             per_process=per_process,
             augment=augment,
+            few_rays=few_rays,
+            few_rays_share=few_rays_share,
+            random_fraction=random_fraction,
         )
         if optimized
         else TactileCollate(resolution=resolution, max_rays=max_rays, seed=seed)

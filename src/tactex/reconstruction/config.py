@@ -22,10 +22,26 @@ class _DataLoaderBase(FileConfig):
     """Dataloader settings for reconstruction training."""
 
     max_rays: int = Field(default=100, gt=0)
+    """Most rays per shape (inclusive)."""
+    few_rays: int = Field(default=20, ge=0)
+    """Upper end of the low ray counts (0 to few_rays). Should match env.max_rays in RL."""
+    few_rays_share: float = Field(default=0.75, ge=0, le=1)
+    """Share of shapes with 0 to few_rays rays. The others get few_rays + 1 to max_rays."""
+    random_fraction: float = Field(default=0.2, ge=0, le=1)
+    """Share of rays between two random points, which can miss the grid. The others are
+    aimed at the grid."""
     batch_size: int = Field(default=32, gt=0)
     num_workers: int = Field(default=4, ge=0)
     augment: bool = False
     """Randomly mirror and rotate training shapes by multiples of 90 degrees."""
+
+    @model_validator(mode="after")
+    def _validate_ray_counts(self) -> Self:
+        if self.few_rays >= self.max_rays:
+            raise ValueError(
+                f"few_rays ({self.few_rays}) must be smaller than max_rays ({self.max_rays})."
+            )
+        return self
 
 
 class _PresplitDataConfig(PresplitDataConfig, _DataLoaderBase):

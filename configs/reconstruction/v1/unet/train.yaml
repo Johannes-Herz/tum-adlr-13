@@ -33,9 +33,12 @@ data:
     - {name: "03948459", version: 1}  # pistol
     - {name: "04225987", version: 1}  # skateboard
   resolution: 64
-  # Keep these three identical in all v1 configs: they determine the validation rays,
+  # Keep the next six identical in all v1 configs: they determine the validation rays,
   # so changing them makes val scores of different runs incomparable.
   max_rays: 100
+  few_rays: 20          # should match env.max_rays in the RL configs
+  few_rays_share: 0.75  # share of shapes with 0-20 rays; the others get 21-100
+  random_fraction: 0.2  # share of fully random rays; the others are aimed at the grid
   batch_size: 128
   num_workers: 4
   in_memory: true

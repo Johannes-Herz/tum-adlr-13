@@ -104,6 +104,9 @@ class DataManager(ModuleManager[DataConfig]):
             optimized=True,
             per_process=(split == "train"),
             augment=self.config.augment and split == "train",
+            few_rays=self.config.few_rays,
+            few_rays_share=self.config.few_rays_share,
+            random_fraction=self.config.random_fraction,
         )
 
     def build(
@@ -174,7 +177,13 @@ class TrainManager(BaseTrainManager[TrainConfig]):
                 0, len(dataset) - 1, num=cfg.num_images, dtype=int
             )
             x, y = OptimizedTactileCollate(
-                cfg.data.resolution, cfg.data.max_rays, seed=VAL_SEED, per_process=False
+                cfg.data.resolution,
+                cfg.data.max_rays,
+                seed=VAL_SEED,
+                per_process=False,
+                few_rays=cfg.data.few_rays,
+                few_rays_share=cfg.data.few_rays_share,
+                random_fraction=cfg.data.random_fraction,
             )([dataset[i] for i in indices])
             callbacks.append(
                 WandBImageLogger(

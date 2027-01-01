@@ -258,15 +258,50 @@ def cast_rays_dda(
 
 
 @timed()
+def sample_aimed_angles(
+    n: int, resolution: int, rng: np.random.Generator, random_fraction: float = 0.2
+) -> np.ndarray:
+    """Sample start and end angles of rays that are aimed at the grid.
+
+    Each ray passes the grid center at a uniformly sampled distance of at most half the
+    grid size, so it always crosses the grid. The shape itself is not used.
+
+    Args:
+        n: Number of rays.
+        resolution: Number of grid cells per spatial axis.
+        rng: NumPy random number generator.
+        random_fraction: Expected share of rays that get a random end angle instead.
+            These can miss the grid, but also reach its corners.
+
+    Returns:
+        Angles in radians on the grid's circumcircle, shape `(n, 2)`.
+    """
+    half: float = resolution / 2
+    radius: float = half * np.sqrt(2)
+    start: np.ndarray = rng.random(n) * 2 * np.pi
+    offset: np.ndarray = rng.uniform(-half, half, size=n)
+    end: np.ndarray = start + np.pi - 2 * np.arcsin(offset / radius)
+
+    is_random: np.ndarray = rng.random(n) < random_fraction
+    end[is_random] = rng.random(is_random.sum()) * 2 * np.pi
+    return np.stack([start, end], axis=-1).astype(np.float32)
+
+
+@timed()
 def sample_and_cast_dda(
     occupancy_grids: OccupancyGrid2D,
     num_rays: np.ndarray,
     rng: np.random.Generator,
+    random_fraction: float = 1.0,
 ) -> TraversalGrid2D:
     """Fused ray sampling + vectorized 2D DDA casting for `TactileCollate`.
 
     Only samples the exact `sum(num_rays)` active rays (avoiding ~50% wasted
     inactive rays from padding to `max(num_rays)`), then runs vectorized DDA.
+
+    By default, both ray endpoints are random, as in `sample`. With a lower
+    `random_fraction`, the remaining rays are aimed at the grid (see
+    `sample_aimed_angles`).
     """
     B, H, W = occupancy_grids.shape
     counts = num_rays.ravel()
@@ -276,7 +311,10 @@ def sample_and_cast_dda(
         out[:, 2] = True
         return out
 
-    angles = rng.random((total_rays, 2), dtype=np.float32) * np.float32(2.0 * np.pi)
+    if random_fraction >= 1.0:
+        angles = rng.random((total_rays, 2), dtype=np.float32) * np.float32(2.0 * np.pi)
+    else:
+        angles = sample_aimed_angles(total_rays, H, rng, random_fraction)
     radius = np.float32(H * 0.5 * np.sqrt(2.0))
     cx = np.float32(H * 0.5)
     cy = np.float32(W * 0.5)
