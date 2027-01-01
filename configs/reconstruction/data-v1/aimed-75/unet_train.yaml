@@ -9,7 +9,7 @@ device: cuda
 ckpt_every: 5
 use_amp: true
 early_stopping_patience: 20
-early_stopping_metric: val/boundary_f1
+early_stopping_metric: val/boundary_f1_best
 early_stopping_mode: max
 
 data:
@@ -71,7 +71,7 @@ loss:
 
 metrics:
   threshold: 0.5
-  names: [loss, iou_occ, boundary_f1]
+  names: [loss, iou_occ, boundary_f1, boundary_f1_best, best_threshold]
 
 wandb:
   entity: tum-adlr-13

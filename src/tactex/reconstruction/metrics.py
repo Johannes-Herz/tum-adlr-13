@@ -21,7 +21,12 @@ MetricName = Literal[
     "f1",
     "chamfer",
     "boundary_f1",
+    "boundary_f1_best",
+    "best_threshold",
 ]
+
+# Only computed on the validation set, to keep training fast.
+VAL_ONLY_METRICS: set[MetricName] = {"boundary_f1_best", "best_threshold"}
 
 
 class LossMetric(Metric):
@@ -229,15 +234,10 @@ class BoundaryF1Metric(Metric):
             padding=self.tolerance,
         )
 
-    def update(self, preds: torch.Tensor, target: torch.Tensor):
-        """Add the scores of one batch.
-
-        Args:
-            preds: Logits or probabilities of shape ``(B, H, W)`` or
-                ``(B, 1, H, W)``. As in torchmetrics, the sigmoid is only applied
-                if any value lies outside ``[0, 1]``.
-            target: Occupancy grids of the same shape.
-        """
+    def _f1_per_shape(
+        self, preds: torch.Tensor, target: torch.Tensor, thresholds: tuple[float, ...]
+    ) -> torch.Tensor:
+        """Boundary F1 of every shape at every threshold, shape ``(B, T)``."""
         if preds.ndim == 3:
             preds = preds.unsqueeze(1)
         if target.ndim == 3:
@@ -245,10 +245,12 @@ class BoundaryF1Metric(Metric):
 
         is_probability: torch.Tensor = ((preds >= 0) & (preds <= 1)).all()
         probs: torch.Tensor = torch.where(is_probability, preds, preds.sigmoid())
-        pred_boundary: torch.Tensor = self._boundary((probs > self.threshold).float())
+        # One channel per threshold: (B, T, H, W).
+        cutoffs: torch.Tensor = probs.new_tensor(thresholds).view(1, -1, 1, 1)
+        pred_boundary: torch.Tensor = self._boundary((probs > cutoffs).float())
         target_boundary: torch.Tensor = self._boundary((target > 0.5).float())
 
-        dims: tuple[int, ...] = (1, 2, 3)
+        dims: tuple[int, ...] = (2, 3)
         n_pred: torch.Tensor = pred_boundary.sum(dims)
         n_target: torch.Tensor = target_boundary.sum(dims)
         precision: torch.Tensor = (pred_boundary * self._dilate(target_boundary)).sum(
@@ -260,14 +262,80 @@ class BoundaryF1Metric(Metric):
 
         # One side empty: both terms are 0, so F1 is 0. Both empty: perfect match.
         f1: torch.Tensor = 2 * precision * recall / (precision + recall).clamp(min=1e-8)
-        f1 = torch.where((n_pred == 0) & (n_target == 0), torch.ones_like(f1), f1)
+        return torch.where((n_pred == 0) & (n_target == 0), torch.ones_like(f1), f1)
 
+    def update(self, preds: torch.Tensor, target: torch.Tensor):
+        """Add the scores of one batch.
+
+        Args:
+            preds: Logits or probabilities of shape ``(B, H, W)`` or
+                ``(B, 1, H, W)``. As in torchmetrics, the sigmoid is only applied
+                if any value lies outside ``[0, 1]``.
+            target: Occupancy grids of the same shape.
+        """
+        f1: torch.Tensor = self._f1_per_shape(preds, target, (self.threshold,))
         self.score_sum += f1.sum()
         self.n_samples += f1.numel()
 
     def compute(self) -> torch.Tensor:
         """Return the mean score over all shapes seen since the last reset."""
         return self.score_sum / self.n_samples
+
+
+class BestBoundaryF1Metric(BoundaryF1Metric):
+    """Boundary F1 at the threshold that scores best over all shapes.
+
+    Scores every threshold in ``thresholds`` and returns the highest mean score.
+    ``BestThresholdMetric`` returns the threshold that reached it. The threshold is
+    chosen anew after every reset, so it can differ between epochs.
+    """
+
+    def __init__(
+        self,
+        thresholds: tuple[float, ...] = (
+            0.30,
+            0.35,
+            0.40,
+            0.45,
+            0.50,
+            0.55,
+            0.60,
+            0.65,
+            0.70,
+        ),
+        tolerance: int = 1,
+    ):
+        """
+        Args:
+            thresholds: Probabilities to try as the limit for occupied cells.
+            tolerance: See ``BoundaryF1Metric``.
+        """
+        super().__init__(tolerance=tolerance)
+        self.thresholds: tuple[float, ...] = thresholds
+        self.add_state(
+            "score_sum", default=torch.zeros(len(thresholds)), dist_reduce_fx="sum"
+        )
+
+    def update(self, preds: torch.Tensor, target: torch.Tensor):
+        """Add the scores of one batch, see ``BoundaryF1Metric.update``."""
+        f1: torch.Tensor = self._f1_per_shape(preds, target, self.thresholds)
+        self.score_sum += f1.sum(dim=0)
+        self.n_samples += f1.shape[0]
+
+    def compute(self) -> torch.Tensor:
+        """Return the mean score since the last reset at the best threshold."""
+        return (self.score_sum / self.n_samples).max()
+
+
+class BestThresholdMetric(BestBoundaryF1Metric):
+    """The threshold that ``BestBoundaryF1Metric`` picks.
+
+    In a ``MetricCollection``, both share their scores, so this costs nothing extra.
+    """
+
+    def compute(self) -> torch.Tensor:
+        """Return the threshold with the best mean score since the last reset."""
+        return self.score_sum.new_tensor(self.thresholds)[self.score_sum.argmax()]
 
 
 REGISTRY: dict[MetricName, type[Metric]] = {
@@ -279,7 +347,21 @@ REGISTRY: dict[MetricName, type[Metric]] = {
     "f1": BinaryF1Score,
     "chamfer": ChamferDistanceMetric,
     "boundary_f1": BoundaryF1Metric,
+    "boundary_f1_best": BestBoundaryF1Metric,
+    "best_threshold": BestThresholdMetric,
 }
+
+
+def _build_metric(
+    name: MetricName,
+    loss_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+    threshold: float,
+) -> Metric:
+    if name == "loss":
+        return LossMetric(loss_fn=loss_fn)
+    if name in ("boundary_f1_best", "best_threshold"):  # try their own thresholds
+        return REGISTRY[name]()
+    return REGISTRY[name](threshold=threshold)
 
 
 def build_metrics(
@@ -298,15 +380,13 @@ def build_metrics(
         threshold: Probability above which a cell counts as occupied.
         metrics: Optional list of metric names to include. If ``None``, all metrics are included. Valid names are ``"loss"``, ``"iou_occ"``,
             ``"accuracy"``, ``"precision"``, ``"recall"``, ``"f1"``, ``"chamfer"``,
-            and ``"boundary_f1"``.
+            ``"boundary_f1"``, ``"boundary_f1_best"``, and ``"best_threshold"``.
     Returns:
         MetricCollection with one entry per requested name. Every metric defines ``higher_is_better``.
     """
     return MetricCollection(
         metrics={
-            name: REGISTRY[name](loss_fn=loss_fn)
-            if name == "loss"
-            else REGISTRY[name](threshold=threshold)
+            name: _build_metric(name, loss_fn=loss_fn, threshold=threshold)
             for name in (metrics or REGISTRY.keys())
         }
     )
@@ -320,7 +400,8 @@ def build_trackers(
     Each tracker wraps a copy of ``metrics`` with the prefix ``"train/"`` or
     ``"val/"`` and records one result per epoch. Whether higher or lower is
     better is taken from each metric's ``higher_is_better``, which
-    ``best_metric()`` relies on.
+    ``best_metric()`` relies on. Metrics in ``VAL_ONLY_METRICS`` are left out of
+    the training tracker.
 
     Create new trackers for every new model or run; reusing them continues the
     previous history.
@@ -332,13 +413,14 @@ def build_trackers(
     Returns:
         ``(train_tracker, val_tracker)``.
     """
-    maximize: list[bool] = [bool(m.higher_is_better) for m in metrics.values()]
-    train_tracker: MetricTracker = MetricTracker(
-        metrics.clone(prefix="train/"), maximize=maximize
-    )
-    train_tracker.to(device)
-    val_tracker: MetricTracker = MetricTracker(
-        metrics.clone(prefix="val/"), maximize=maximize
-    )
-    val_tracker.to(device)
-    return train_tracker, val_tracker
+
+    def build(names: list[str], prefix: str) -> MetricTracker:
+        collection = MetricCollection(
+            {n: metrics[n].clone() for n in names}, prefix=prefix
+        )
+        maximize: list[bool] = [bool(m.higher_is_better) for m in collection.values()]
+        return MetricTracker(collection, maximize=maximize).to(device)
+
+    names: list[str] = list(metrics.keys(keep_base=True))
+    train_names: list[str] = [n for n in names if n not in VAL_ONLY_METRICS]
+    return build(train_names, "train/"), build(names, "val/")

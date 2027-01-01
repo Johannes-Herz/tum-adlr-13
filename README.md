@@ -95,7 +95,7 @@ uv run python scripts/training/train.py reconstruction configs/reconstruction/da
 uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/resunet_sweep.yaml --sweep
 ```
 
-Each config folder and architecture has its own W&B project, e.g. `reconstruction-resunet-data-v1-aimed-75`. Compare the runs by `val/boundary_f1`.
+Each config folder and architecture has its own W&B project, e.g. `reconstruction-resunet-data-v1-aimed-75`. Compare the runs by `val/boundary_f1_best`.
 
 > Keep `batch_size`, `num_workers`, `max_rays`, `few_rays`, `few_rays_share` and `random_fraction` the same within a config folder. They determine the validation rays, so changing them makes scores incomparable. For the same reason, `val/` scores cannot be compared between `aimed-0` and `aimed-75`.
 
@@ -110,7 +110,7 @@ uv run python scripts/training/train.py reconstruction configs/reconstruction/da
 
 Checkpoints are saved to `models/reconstruction/<W&B project>/<run id>/` and uploaded to W&B when training ends:
 
-- `best.pt`: the epoch with the best `early_stopping_metric` (`val/boundary_f1` in the v1 configs)
+- `best.pt`: the epoch with the best `early_stopping_metric` (`val/boundary_f1_best` in the v1 configs). Its probability threshold is stored in the checkpoint under `["metrics"]["val/best_threshold"]`
 - `latest.pt`: the most recent save (every 5 epochs)
 
 RL runs use the same layout under `models/rl/`, with `best.zip` and `latest.zip`. Runs without W&B use the dataset names instead of the project.

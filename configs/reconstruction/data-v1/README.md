@@ -74,7 +74,9 @@ To save time, the sweeps use at most 2,000 training shapes per dataset (29,800 o
 
 A sweep can be stopped at any time: all finished runs stay in W&B. If the best runs are all at the largest size (width 48, 2 blocks), search bigger models next.
 
-Runs are compared by `val/boundary_f1`. Weak runs are stopped after 6 or 18 of the 20 epochs.
+Runs are compared by `val/boundary_f1_best`: the boundary F1 score at the best of 9 probability thresholds (0.30 to 0.70), chosen anew every epoch. With a fixed threshold of 0.5, models that are trained mostly with BCE would look worse than they are. `val/best_threshold` shows the chosen threshold, and `val/boundary_f1` is still the score at 0.5.
+
+Weak runs are stopped after 6 or 18 of the 20 epochs.
 
 The ray settings are **not** searched. They also determine the validation rays, so runs with different ray settings get different validation tasks and their `val/` scores cannot be compared. This also applies to `aimed-0` and `aimed-75`, which is why they have separate W&B projects. Within a folder, keep `batch_size` and `num_workers` identical too.
 
@@ -95,5 +97,5 @@ Then test **both** models on **both** kinds of rays, with the same test shapes a
 
 - Compare models **within a column**. Aimed rays reveal more of the shape, so scores in that column are higher for any model.
 - Aimed training helps if the `aimed-75` model wins on aimed rays, especially with 1 to 20 rays. The random column shows whether that costs anything elsewhere.
-- Use the test scores, not `val/boundary_f1`, because the two runs validate on different rays.
+- Use the test scores, not `val/boundary_f1_best`, because the two runs validate on different rays.
 - Repeat with 2 or 3 seeds before trusting a small difference.

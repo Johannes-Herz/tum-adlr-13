@@ -11,7 +11,7 @@ ckpt_every: 0
 image_every: 0
 use_amp: true
 early_stopping_patience: 8
-early_stopping_metric: val/boundary_f1
+early_stopping_metric: val/boundary_f1_best
 early_stopping_mode: max
 
 data:
@@ -74,7 +74,7 @@ loss:
 
 metrics:
   threshold: 0.5
-  names: [loss, iou_occ, boundary_f1]
+  names: [loss, iou_occ, boundary_f1, boundary_f1_best, best_threshold]
 
 wandb:
   entity: tum-adlr-13
@@ -82,7 +82,7 @@ wandb:
 
 sweep:
   method: random
-  metric: val/boundary_f1
+  metric: val/boundary_f1_best
   goal: maximize
   early_terminate: true
   min_iter: 6

@@ -126,6 +126,7 @@ def train(
             results: dict[str, Any] = {
                 k: v.item() for k, v in train_tracker.compute().items()
             } | {k: v.item() for k, v in val_tracker.compute().items()}
+            state.metrics = results
             epoch_tqdm.set_postfix(
                 {
                     k: f"{v:.4f}"

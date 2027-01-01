@@ -19,6 +19,7 @@ class TrainState:
     lr_scheduler: optim.lr_scheduler.LRScheduler | None
     scaler: torch.amp.GradScaler
     callbacks: list["TrainingCallback"]
+    metrics: dict[str, float] | None = None  # results of the last finished epoch
 
     def state_dict(self) -> dict:
         return {
@@ -31,6 +32,7 @@ class TrainState:
             else None,
             "scaler_state_dict": self.scaler.state_dict(),
             "callbacks": [cb.state_dict() for cb in self.callbacks],
+            "metrics": self.metrics,
             "rng": {
                 "torch": torch.get_rng_state(),
                 "cuda": torch.cuda.get_rng_state_all()
@@ -54,6 +56,7 @@ class TrainState:
         self.scaler.load_state_dict(ckpt["scaler_state_dict"])
         for callback, cb_state in zip(self.callbacks, ckpt["callbacks"], strict=True):
             callback.load_state_dict(cb_state)
+        self.metrics = ckpt.get("metrics")  # missing in older checkpoints
         rng = ckpt["rng"]
         torch.set_rng_state(rng["torch"])
         if rng["cuda"] is not None and torch.cuda.is_available():
