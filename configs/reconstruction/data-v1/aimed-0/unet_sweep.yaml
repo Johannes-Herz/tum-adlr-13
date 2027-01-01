@@ -5,7 +5,7 @@
 # unet_train.yaml and train the final model there.
 name: unet-data-v1-aimed-0-sweep
 seed: 42
-epochs: 30
+epochs: 20
 device: cuda
 ckpt_every: 0
 image_every: 0
@@ -16,25 +16,26 @@ early_stopping_mode: max
 
 data:
   type: presplit
+  # At most 2000 training shapes per dataset to save time; validation uses all shapes.
   datasets:
     # Primitives
-    - {name: arc,        version: 1}
-    - {name: blob,       version: 1}
-    - {name: capsule,    version: 1}
-    - {name: circle,     version: 1}
-    - {name: ellipse,    version: 1}
-    - {name: polygon,    version: 1}
-    - {name: rectangle,  version: 1}
-    - {name: triangle,   version: 1}
+    - {name: arc,        version: 1, limits: {train: 2000}}
+    - {name: blob,       version: 1, limits: {train: 2000}}
+    - {name: capsule,    version: 1, limits: {train: 2000}}
+    - {name: circle,     version: 1, limits: {train: 2000}}
+    - {name: ellipse,    version: 1, limits: {train: 2000}}
+    - {name: polygon,    version: 1, limits: {train: 2000}}
+    - {name: rectangle,  version: 1, limits: {train: 2000}}
+    - {name: triangle,   version: 1, limits: {train: 2000}}
     # ShapeNet
-    - {name: "02691156", version: 1}  # airplane
-    - {name: "03001627", version: 1}  # chair
-    - {name: "03467517", version: 1}  # guitar
-    - {name: "03593526", version: 1}  # jar
-    - {name: "03624134", version: 1}  # knife
-    - {name: "03797390", version: 1}  # mug
-    - {name: "03948459", version: 1}  # pistol
-    - {name: "04225987", version: 1}  # skateboard
+    - {name: "02691156", version: 1, limits: {train: 2000}}  # airplane
+    - {name: "03001627", version: 1, limits: {train: 2000}}  # chair
+    - {name: "03467517", version: 1, limits: {train: 2000}}  # guitar
+    - {name: "03593526", version: 1, limits: {train: 2000}}  # jar
+    - {name: "03624134", version: 1, limits: {train: 2000}}  # knife
+    - {name: "03797390", version: 1, limits: {train: 2000}}  # mug
+    - {name: "03948459", version: 1, limits: {train: 2000}}  # pistol
+    - {name: "04225987", version: 1, limits: {train: 2000}}  # skateboard
   resolution: 64
   # Keep the next six identical within this folder: they determine the validation rays,
   # so changing them makes val scores of different runs incomparable.
@@ -85,7 +86,7 @@ sweep:
   goal: maximize
   early_terminate: true
   min_iter: 6
-  num_runs: 100
+  num_runs: 40
   parameters:
     model.depth:
       values: [4, 5, 6]

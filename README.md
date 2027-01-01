@@ -88,7 +88,7 @@ The configs expect an NVIDIA GPU (`device: cuda`).
 
 ### 1. Find good hyperparameters
 
-Each sweep tries up to 100 random configurations and stops weak ones early. You can stop it at any time: finished runs stay in W&B. Sweep runs do not save checkpoints.
+Each sweep tries up to 40 random configurations on part of the training data and stops weak ones early. You can stop it at any time: finished runs stay in W&B. Sweep runs do not save checkpoints.
 
 ```bash
 uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/unet_sweep.yaml --sweep

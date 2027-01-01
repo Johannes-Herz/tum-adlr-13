@@ -1,6 +1,7 @@
 # Short run to measure where the training time goes, see the Timings section in
-# notebooks/training.ipynb. Same data and loader settings as the
-# aimed-75 sweeps, but only one epoch, without W&B and checkpoints.
+# notebooks/training.ipynb. Same rays and loader settings as the
+# aimed-75 configs and all training shapes (the sweeps use fewer), but only one epoch,
+# without W&B and checkpoints.
 name: data-v1-timing
 seed: 42
 epochs: 1

@@ -17,7 +17,7 @@ data-v1/
 
 | File | Purpose |
 |---|---|
-| `*_sweep.yaml` | Find good hyperparameters (up to 100 short runs, no checkpoints) |
+| `*_sweep.yaml` | Find good hyperparameters (up to 40 short runs on part of the training data, no checkpoints) |
 | `*_train.yaml` | Train the final model with the best values from the sweep |
 | `timing.yaml` | Short run without W&B to measure where the time goes, see `notebooks/training.ipynb` |
 
@@ -70,9 +70,11 @@ flowchart LR
 | `loss.bce_weight` | 0.2 to 0.8 | same |
 | `data.augment` | true, false | same |
 
+To save time, the sweeps use at most 2,000 training shapes per dataset (29,800 of 95,432) but all validation shapes. The ranking can change with more data, so train the best 3 to 5 settings on all data before choosing one.
+
 A sweep can be stopped at any time: all finished runs stay in W&B. If the best runs are all at the largest size (width 48, 2 blocks), search bigger models next.
 
-Runs are compared by `val/boundary_f1`. Weak runs are stopped after 6 or 18 of the 30 epochs.
+Runs are compared by `val/boundary_f1`. Weak runs are stopped after 6 or 18 of the 20 epochs.
 
 The ray settings are **not** searched. They also determine the validation rays, so runs with different ray settings get different validation tasks and their `val/` scores cannot be compared. This also applies to `aimed-0` and `aimed-75`, which is why they have separate W&B projects. Within a folder, keep `batch_size` and `num_workers` identical too.
 
