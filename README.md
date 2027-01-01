@@ -41,13 +41,13 @@ All v1 configs are in [`configs/datasets/v1`](configs/datasets/v1). Every shape 
 
 ```bash
 uv run python -m tactex.shapes.primitives.cli --config configs/datasets/v1/primitives.yaml
-uv run python -m tactex.shapes.shapenet.cli --config configs/datasets/v1/shapenet/airplane.yaml configs/datasets/v1/shapenet/chair.yaml configs/datasets/v1/shapenet/guitar.yaml configs/datasets/v1/shapenet/knife.yaml configs/datasets/v1/shapenet/mug.yaml configs/datasets/v1/shapenet/pistol.yaml
+uv run python -m tactex.shapes.shapenet.cli --config configs/datasets/v1/shapenet/airplane.yaml configs/datasets/v1/shapenet/chair.yaml configs/datasets/v1/shapenet/guitar.yaml configs/datasets/v1/shapenet/jar.yaml configs/datasets/v1/shapenet/knife.yaml configs/datasets/v1/shapenet/mug.yaml configs/datasets/v1/shapenet/pistol.yaml configs/datasets/v1/shapenet/skateboard.yaml
 ```
 
 | Source | Shapes | Images |
 |---|---|---|
 | Primitives | circle, rectangle, triangle, polygon, capsule, blob, ellipse, arc | 38,250 |
-| ShapeNet | airplane, chair, guitar, knife, mug, pistol | 60,995 |
+| ShapeNet | airplane, chair, guitar, jar, knife, mug, pistol, skateboard | 81,159 |
 
 ### Output
 

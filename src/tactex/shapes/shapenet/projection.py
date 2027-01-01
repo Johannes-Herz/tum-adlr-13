@@ -31,12 +31,16 @@ CANONICAL_VIEW_AXIS: dict[str, ViewAxis] = {
     "02773838": "z",  # bag: front
     "02828884": "z",  # bench: front
     "03001627": "x",  # chair: side profile
+    "03325088": "x",  # faucet: side, spout visible
     "03467517": "z",  # guitar: front
+    "03593526": "z",  # jar: front, handles visible
     "03624134": "x",  # knife: flat side of the blade
     "03636649": "x",  # lamp: side
     "03797390": "x",  # mug: side, handle visible
     "03928116": "z",  # piano: front (weak from any axis)
     "03948459": "x",  # pistol: side
+    "04099429": "y",  # rocket: top view, fins and wings visible (z looks along the body)
+    "04225987": "z",  # skateboard: front, wheels and axle visible (side view is 1-3 px thin)
 }
 
 # Rotations that turn the chosen object axis onto the camera z axis (the dropped axis).
