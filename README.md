@@ -69,7 +69,12 @@ The reconstruction model predicts the full 64×64 shape from the cells observed 
 - **`unet`:** a standard U-Net
 - **`resunet`:** a U-Net with residual blocks
 
-Their configs are in [`configs/reconstruction/v1`](configs/reconstruction/v1) and use all of dataset v1, so generate it first (see [above](#regenerate-dataset-v1)).
+Their configs are in [`configs/reconstruction/data-v1`](configs/reconstruction/data-v1) and use all of dataset v1, so generate it first (see [above](#regenerate-dataset-v1)). There is one folder per way of sampling the training rays, explained in its [README](configs/reconstruction/data-v1/README.md):
+
+- **`aimed-0`:** all rays are fully random
+- **`aimed-75`:** 75% of the rays are aimed at the grid
+
+The commands below use `aimed-75`.
 
 ### Setup
 
@@ -86,21 +91,21 @@ The configs expect an NVIDIA GPU (`device: cuda`).
 Each sweep tries 40 random configurations and stops weak ones early. Sweep runs do not save checkpoints.
 
 ```bash
-uv run python scripts/training/train.py reconstruction configs/reconstruction/v1/unet/sweep.yaml --sweep
-uv run python scripts/training/train.py reconstruction configs/reconstruction/v1/resunet/sweep.yaml --sweep
+uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/unet_sweep.yaml --sweep
+uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/resunet_sweep.yaml --sweep
 ```
 
-Each architecture and dataset version has its own W&B project: `reconstruction-unet-data-v1` and `reconstruction-resunet-data-v1`. Compare the runs by `val/boundary_f1`.
+Each config folder and architecture has its own W&B project, e.g. `reconstruction-resunet-data-v1-aimed-75`. Compare the runs by `val/boundary_f1`.
 
-> Keep `batch_size`, `num_workers`, `max_rays`, `few_rays`, `few_rays_share` and `random_fraction` the same in all configs. They determine the validation rays, so changing them makes scores incomparable.
+> Keep `batch_size`, `num_workers`, `max_rays`, `few_rays`, `few_rays_share` and `random_fraction` the same within a config folder. They determine the validation rays, so changing them makes scores incomparable. For the same reason, `val/` scores cannot be compared between `aimed-0` and `aimed-75`.
 
 ### 2. Train the final model
 
-Copy the best values into the matching `train.yaml`, then run:
+Copy the best values into the matching `*_train.yaml`, then run:
 
 ```bash
-uv run python scripts/training/train.py reconstruction configs/reconstruction/v1/unet/train.yaml
-uv run python scripts/training/train.py reconstruction configs/reconstruction/v1/resunet/train.yaml
+uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/unet_train.yaml
+uv run python scripts/training/train.py reconstruction configs/reconstruction/data-v1/aimed-75/resunet_train.yaml
 ```
 
 Checkpoints are saved to `models/reconstruction/<W&B project>/<run id>/` and uploaded to W&B when training ends:
