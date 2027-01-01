@@ -48,7 +48,7 @@ data:
 model:
   type: unet
   depth: 5
-  base_width: 64
+  base_width: 48
   max_width: 512
   kernel_size: 3
   n_blocks: 1

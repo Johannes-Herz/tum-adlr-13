@@ -17,7 +17,7 @@ data-v1/
 
 | File | Purpose |
 |---|---|
-| `*_sweep.yaml` | Find good hyperparameters (40 short runs, no checkpoints) |
+| `*_sweep.yaml` | Find good hyperparameters (up to 100 short runs, no checkpoints) |
 | `*_train.yaml` | Train the final model with the best values from the sweep |
 
 Files with the same name differ only in `random_fraction`, the run name and the W&B project, until you copy sweep results into a `*_train.yaml`. To try another mix, e.g. 50%, copy a folder to `aimed-50` and change these three.
@@ -62,12 +62,14 @@ flowchart LR
 | Parameter | UNet | Residual UNet |
 |---|---|---|
 | `model.depth` | 4, 5, 6 | 4, 5, 6 |
-| `model.base_width` | 16, 32, 48, 64 | 16, 32, 48, 64 |
-| `model.n_blocks` | 1, 2 | 1, 2, 3 |
+| `model.base_width` | 16, 32, 48 | 16, 32, 48 |
+| `model.n_blocks` | 1, 2 | 1, 2 |
 | `optimizer.lr` | 0.0001 to 0.003 (log) | same |
 | `optimizer.weight_decay` | 0.00001 to 0.03 (log) | same |
 | `loss.bce_weight` | 0.2 to 0.8 | same |
 | `data.augment` | true, false | same |
+
+A sweep can be stopped at any time: all finished runs stay in W&B. If the best runs are all at the largest size (width 48, 2 blocks), search bigger models next.
 
 Runs are compared by `val/boundary_f1`. Weak runs are stopped after 6 or 18 of the 30 epochs.
 

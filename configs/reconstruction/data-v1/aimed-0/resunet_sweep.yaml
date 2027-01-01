@@ -85,14 +85,14 @@ sweep:
   goal: maximize
   early_terminate: true
   min_iter: 6
-  num_runs: 40
+  num_runs: 100
   parameters:
     model.depth:
       values: [4, 5, 6]
     model.base_width:
-      values: [16, 32, 48, 64]
+      values: [16, 32, 48]
     model.n_blocks:
-      values: [1, 2, 3]
+      values: [1, 2]
     optimizer.lr:
       distribution: log_uniform_values
       min: 0.0001
