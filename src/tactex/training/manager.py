@@ -40,7 +40,10 @@ class TrainManager[TConfig: TrainConfig](ABC):
 
     def train(self) -> Any:
         with self._wandb_ctx() as run:
-            return self._run(self.config, run)
+            try:
+                return self._run(self.config, run)
+            finally:
+                self._cleanup()
 
     def sweep(self) -> None:
         if self.config.sweep is None or self.config.wandb is None:
