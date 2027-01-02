@@ -37,6 +37,7 @@ class TrainManager[TConfig: TrainConfig](ABC):
 
     def __init__(self, config: TConfig):
         self.config: TConfig = config
+        self._sweep_run: int = 0  # number of the current sweep run
 
     def train(self) -> Any:
         with self._wandb_ctx() as run:
@@ -60,6 +61,7 @@ class TrainManager[TConfig: TrainConfig](ABC):
             project=self.config.wandb.project,
             entity=self.config.wandb.entity,
         )
+        self._sweep_run = 0
         wandb.agent(
             sweep_id=sweep_id,
             function=self._sweep,
@@ -86,7 +88,14 @@ class TrainManager[TConfig: TrainConfig](ABC):
         return self._train(cfg, run_dir, run)
 
     def _sweep(self) -> None:
+        """Train one sweep run; called by the W&B agent for every run."""
+        self._sweep_run += 1
         with WandBRun(sync_tensorboard=self.SYNC_TENSORBOARD) as run:
+            print(
+                f"=== [{self._sweep_run}/{self.config.sweep.num_runs}] "
+                f"Sweep run {run.run.name}",
+                flush=True,
+            )
             try:
                 cfg: TConfig = self.config.with_overrides(dict(run.run.config))
             except (TypeError, ValueError) as e:
