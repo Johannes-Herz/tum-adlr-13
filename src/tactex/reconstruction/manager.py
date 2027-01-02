@@ -147,6 +147,9 @@ class MetricManager(ModuleManager[MetricConfig]):
 
 
 class TrainManager(BaseTrainManager[TrainConfig]):
+    def _saves_files(self, cfg: TrainConfig) -> bool:
+        return cfg.ckpt_every > 0
+
     def _get_callbacks(
         self, cfg: TrainConfig, run_dir: Path, run: WandBRun | None
     ) -> list:
