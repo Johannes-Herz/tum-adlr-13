@@ -123,7 +123,23 @@ Checkpoints are saved to `models/reconstruction/<W&B project>/<run id>/` and upl
 
 RL runs use the same layout under `models/rl/`, with `best.zip` and `latest.zip`. Runs without W&B use the dataset names instead of the project.
 
-### 4. Use a trained model
+### 4. Evaluate models
+
+Test models on the same shapes and rays. `--models` takes project folders (all their runs with a `best.pt`) or single run folders inside `models/reconstruction/`:
+
+```bash
+uv run python scripts/evaluation/evaluate.py reconstruction configs/evaluation/reconstruction.yaml --models reconstruction-resunet-data-v1-aimed-75
+```
+
+Results are saved to `evaluations/reconstruction/<W&B project>/<run id>/<name>/`, where `name` comes from the config:
+
+- `scores.csv`: average scores per category, ray type and number of rays
+- `best.npz`: scores of every single shape
+- `config.yaml`: the settings used
+
+Models that are already evaluated are skipped, unless their `best.pt` has changed. Use `--force` to evaluate them again, e.g. after changing the evaluation code. Use a new `name` when changing the config.
+
+### 5. Use a trained model
 
 Set `ckpt_path` in a config to a path relative to `models/`, or to a W&B reference:
 

@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Annotated, Literal, Self
 
 import torch
@@ -7,11 +6,10 @@ from pydantic import Field, field_serializer, field_validator, model_validator
 from tactex.configs.data import DataConfig, PresplitDataConfig
 from tactex.configs.file import FileConfig
 from tactex.reconstruction.config import ModelConfig as ReconstructionModelConfig
-from tactex.settings import get_settings
 
 type RayType = Literal["random", "aimed", "radial.uniform", "radial.vandercorput"]
 
-# Used as file and folder names.
+# Used as a folder name.
 type Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")]
 
 
@@ -40,8 +38,6 @@ class _EvalConfigBase(FileConfig):
     saved in each checkpoint."""
     exclude_from_average: list[str] = Field(default_factory=list)
     """Categories that are listed but not averaged."""
-    examples_per_category: int = Field(default=4, ge=0)
-    """Shapes per category whose predictions are saved for figures."""
 
     batch_size: int = Field(default=64, gt=0)
     device: torch.device = Field(
@@ -83,19 +79,12 @@ class _EvalConfigBase(FileConfig):
             return [ref.name for ref in self.data.datasets]
         return self.data.names
 
-    @property
-    def output_dir(self) -> Path:
-        return get_settings().models_root / "evaluations" / self.kind / self.name
-
 
 class ReconstructionEvalConfig(_EvalConfigBase):
-    """Compares reconstruction models on the same rays."""
+    """Tests reconstruction models on the same rays."""
 
     kind: Literal["reconstruction"] = "reconstruction"
 
-    models: dict[Name, str] = Field(min_length=1)
-    """Short name and checkpoint of each model: a path relative to the models root, or
-    'wandb://<entity>/<project>/<run id>:<alias>'."""
     rays: list[RayType] = Field(default=["random", "aimed"], min_length=1)
     """Ways of choosing the rays. None of them looks at the shape or the prediction, so
     every model gets the same rays."""

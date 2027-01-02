@@ -1,0 +1,46 @@
+# Test for reconstruction models on dataset v1: same shapes, same rays, same scoring.
+# The models are given in the command, see scripts/evaluation/evaluate.py. Results are saved in
+# evaluations/reconstruction/<project>/<run id>/<name>/. Use a new name when changing anything
+# except batch_size or device.
+name: v1-val
+kind: reconstruction
+
+split: val  # choose the model on val; use test only once, for the final model
+data:
+  type: presplit
+  datasets:
+    # Primitives
+    - {name: arc,        version: 1}
+    - {name: blob,       version: 1}
+    - {name: capsule,    version: 1}
+    - {name: circle,     version: 1}
+    - {name: ellipse,    version: 1}
+    - {name: polygon,    version: 1}
+    - {name: rectangle,  version: 1}
+    - {name: triangle,   version: 1}
+    # ShapeNet
+    - {name: "02691156", version: 1}  # airplane
+    - {name: "03001627", version: 1}  # chair
+    - {name: "03467517", version: 1}  # guitar
+    - {name: "03593526", version: 1}  # jar
+    - {name: "03624134", version: 1}  # knife
+    - {name: "03797390", version: 1}  # mug
+    - {name: "03948459", version: 1}  # pistol
+    - {name: "04225987", version: 1}  # skateboard
+  # For a quick test, limit the shapes per dataset: {name: arc, version: 1, limits: {val: 20}}
+  resolution: 64
+
+# Every model sees the same rays.
+seed: 0
+rays:
+  - random                # between two random points, can miss the grid
+  - aimed                 # always cross the grid
+  - radial.uniform        # through the center, evenly spaced
+  - radial.vandercorput   # through the center, each ray fills a large gap
+ray_counts: [0, 1, 2, 3, 5, 10, 15, 20, 50, 100]  # RL uses 20, training up to 100
+
+threshold: null               # null = best threshold saved in each checkpoint
+exclude_from_average: [circle]  # still listed; 68% of test circles are also in train
+
+batch_size: 128
+device: cuda

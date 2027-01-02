@@ -1,5 +1,4 @@
 from pathlib import Path
-from typing import ClassVar
 
 import numpy as np
 import torch
@@ -14,7 +13,6 @@ from tactex.evaluation.rays import FixedRays
 from tactex.reconstruction.config import ModelConfig
 from tactex.reconstruction.manager import ModelManager
 from tactex.reconstruction.metrics import BoundaryF1Metric
-from tactex.training.checkpoints import resolve_checkpoint
 
 
 def iou_per_shape(occupied: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
@@ -30,18 +28,12 @@ class ReconstructionEvalManager(EvalManager[ReconstructionEvalConfig]):
     Saves `iou` and `boundary_f1` with shape `(ray types, ray counts, shapes)`.
     """
 
-    FREE_FIELDS: ClassVar[set[str]] = EvalManager.FREE_FIELDS | {"models"}
+    METRICS = ("iou", "boundary_f1")
 
-    def _checkpoints(self) -> dict[str, Path]:
-        return {
-            name: resolve_checkpoint(path, kind="reconstruction")
-            for name, path in self.config.models.items()
-        }
-
-    def _evaluate(self, name: str, checkpoint: Path, dataset: ConcatDataset) -> Scores:
+    def _evaluate(self, checkpoint: Path, dataset: ConcatDataset) -> Scores:
         for warning in self._data_warnings(checkpoint):
-            print(f"Warning: {name} {warning}")
-        threshold: float = self._threshold(name, checkpoint)
+            print(f"Warning: this model {warning}")
+        threshold: float = self._threshold(checkpoint)
         model: torch.nn.Module = ModelManager(ModelConfig(ckpt_path=checkpoint)).build()
         model.to(self.config.device).eval()
 
@@ -97,15 +89,13 @@ class ReconstructionEvalManager(EvalManager[ReconstructionEvalConfig]):
         f1: torch.Tensor = BoundaryF1Metric().f1_per_shape(probs, target, (threshold,))
         return iou.cpu().numpy(), f1[:, 0].cpu().numpy()
 
-    def _threshold(self, name: str, checkpoint: Path) -> float:
+    def _threshold(self, checkpoint: Path) -> float:
         if self.config.threshold is not None:
             return self.config.threshold
         state: dict = torch.load(checkpoint, map_location="cpu", weights_only=False)
         metrics = state.get("metrics")
         if not isinstance(metrics, dict) or "val/best_threshold" not in metrics:
-            raise ValueError(
-                f"The checkpoint of {name} has no best threshold. Set 'threshold'."
-            )
+            raise ValueError(f"{checkpoint} has no best threshold. Set 'threshold'.")
         return float(metrics["val/best_threshold"])
 
     def _data_warnings(self, checkpoint: Path) -> list[str]:

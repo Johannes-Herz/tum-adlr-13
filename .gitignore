@@ -222,3 +222,6 @@ __marimo__/
 
 # wandb
 wandb/*
+
+# evaluation results
+/evaluations/

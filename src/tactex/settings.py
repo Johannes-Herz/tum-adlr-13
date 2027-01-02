@@ -20,6 +20,8 @@ class Settings(BaseSettings):
         data_root: Root directory for all datasets and processed data. Either an absolute path, or a path relative to the project root. Defaults to `<project_root>/data`.
         models_root: Root directory for trained models. Relative paths use the
             project root. Defaults to `<project_root>/models`.
+        evaluations_root: Root directory for evaluation results. Relative paths use the
+            project root. Defaults to `<project_root>/evaluations`.
         theme: Name of the plot theme, see `tactex.visualization.themes`.
     """
 
@@ -29,6 +31,7 @@ class Settings(BaseSettings):
 
     data_root: Path = Path("data")
     models_root: Path = Path("models")
+    evaluations_root: Path = Path("evaluations")
     config_root: Path = Path("configs")
     hf_token: SecretStr | None = None
     log_timings: bool = True
@@ -49,6 +52,8 @@ class Settings(BaseSettings):
             self.data_root = self.project_root / self.data_root
         if not self.models_root.is_absolute():
             self.models_root = self.project_root / self.models_root
+        if not self.evaluations_root.is_absolute():
+            self.evaluations_root = self.project_root / self.evaluations_root
         if not self.config_root.is_absolute():
             self.config_root = self.project_root / self.config_root
         return self
