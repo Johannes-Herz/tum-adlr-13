@@ -3,9 +3,10 @@ from pathlib import Path
 from typing import Literal
 
 import wandb
+import yaml
 
 from tactex.settings import get_settings
-from tactex.training.wandb import WandBRun
+from tactex.training.wandb import WandBRun, load_run_config
 
 type ModelKind = Literal["reconstruction", "rl"]
 
@@ -27,7 +28,8 @@ def resolve_checkpoint(path: str | Path, kind: ModelKind) -> Path:
     """Return the local file for a checkpoint path or wandb reference.
 
     'wandb://<entity>/<project>/<run_id>:<alias>' is only downloaded if it is not
-    already in the run directory, which is the one local training saves to.
+    already in the run directory, which is the one local training saves to. The run's
+    training config is saved next to it as config.yaml, as in local training.
     Relative paths resolve against models_root.
     """
     if isinstance(path, str) and path.startswith(WANDB_PREFIX):
@@ -63,5 +65,11 @@ def _resolve_wandb(ref: str, kind: ModelKind) -> Path:
         downloaded: Path = Path(tmp) / target.name
         if not downloaded.exists():
             raise FileNotFoundError(f"{ref} does not contain {target.name}")
+        config_path: Path = target.parent / "config.yaml"
+        if not config_path.exists():
+            config: dict = load_run_config(entity, project, run_id)
+            config_path.write_text(
+                yaml.safe_dump(config, sort_keys=False), encoding="utf-8"
+            )
         downloaded.replace(target)
     return target

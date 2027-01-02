@@ -52,12 +52,6 @@ class TrainConfig(ABC, FileConfig):
     @classmethod
     def from_wandb(cls, entity: str, project: str, wandb_id: str) -> Self:
         """Load configuration from a WandB run."""
-        import wandb
+        from tactex.training.wandb import load_run_config
 
-        run: wandb.Run = wandb.Api().run(f"{entity}/{project}/{wandb_id}")
-        config: dict = {
-            k: v
-            for k, v in run.config.items()
-            if "." not in k and not k.startswith("_")
-        }
-        return cls.model_validate(config)
+        return cls.model_validate(load_run_config(entity, project, wandb_id))

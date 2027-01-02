@@ -1,10 +1,17 @@
 import os
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 import wandb
 from pydantic import SecretStr
 
 from tactex.settings import get_settings
+
+
+def load_run_config(entity: str, project: str, run_id: str) -> dict[str, Any]:
+    """Download the config of a run, without the dotted keys that sweeps add."""
+    WandBRun.login()
+    config: dict[str, Any] = wandb.Api().run(f"{entity}/{project}/{run_id}").config
+    return {k: v for k, v in config.items() if "." not in k and not k.startswith("_")}
 
 
 class WandBRun:
