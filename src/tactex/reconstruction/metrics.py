@@ -234,7 +234,7 @@ class BoundaryF1Metric(Metric):
             padding=self.tolerance,
         )
 
-    def _f1_per_shape(
+    def f1_per_shape(
         self, preds: torch.Tensor, target: torch.Tensor, thresholds: tuple[float, ...]
     ) -> torch.Tensor:
         """Boundary F1 of every shape at every threshold, shape ``(B, T)``."""
@@ -273,7 +273,7 @@ class BoundaryF1Metric(Metric):
                 if any value lies outside ``[0, 1]``.
             target: Occupancy grids of the same shape.
         """
-        f1: torch.Tensor = self._f1_per_shape(preds, target, (self.threshold,))
+        f1: torch.Tensor = self.f1_per_shape(preds, target, (self.threshold,))
         self.score_sum += f1.sum()
         self.n_samples += f1.numel()
 
@@ -318,7 +318,7 @@ class BestBoundaryF1Metric(BoundaryF1Metric):
 
     def update(self, preds: torch.Tensor, target: torch.Tensor):
         """Add the scores of one batch, see ``BoundaryF1Metric.update``."""
-        f1: torch.Tensor = self._f1_per_shape(preds, target, self.thresholds)
+        f1: torch.Tensor = self.f1_per_shape(preds, target, self.thresholds)
         self.score_sum += f1.sum(dim=0)
         self.n_samples += f1.shape[0]
 
