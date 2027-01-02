@@ -79,11 +79,16 @@ class TrainManager[TConfig: TrainConfig](ABC):
     def _train(self, cfg: TConfig, run_dir: Path, run: WandBRun | None) -> Any:
         """Build all modules from `cfg` and train them; save checkpoints into `run_dir`."""
 
+    def _saves_files(self, cfg: TConfig) -> bool:
+        """Whether `_train` saves anything; otherwise no run directory is created."""
+        return True
+
     def _run(self, cfg: TConfig, run: WandBRun | None) -> Any:
         run_id: str = run.run.id if run is not None else generate_id()
         run_dir: Path = self.run_dir(cfg, run_id)
-        cfg.to_file(run_dir / "config.yaml")
-        self._write_meta(run_dir)
+        if self._saves_files(cfg):
+            cfg.to_file(run_dir / "config.yaml")
+            self._write_meta(run_dir)
         seed_everything(cfg.seed)
         return self._train(cfg, run_dir, run)
 
